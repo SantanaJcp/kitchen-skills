@@ -119,7 +119,7 @@ The author's model does not review its own work. Risky diffs (auth, tenant scope
 
 - **Why:** a different model sees what the author is blind to ("the other model reviews", the deck). The budget is the owner's call (PR #22): open-ended rounds kept finding new blockers instead of converging. Reviewers are configured once in `~/.config/kitchen/models.toml`: one unless the owner adds more, one prompt per reviewer with all lenses and the 13 principles.
 - **When:** before merge, and whenever a worker reports back.
-- **Enforced by:** the `second-opinion` skill, reading reviewers from `~/.config/kitchen/models.toml` (refusing the author's own model vendor; when unset or unreachable, running on the session model with "not a cross-model review" on its first line). Budget and effort: rule only.
+- **Enforced by:** the `second-opinion` skill, reading reviewers from `~/.config/kitchen/models.toml` (refusing the author's own model vendor; when unset or unreachable, running on the session model with "not a cross-model review" on its first line); its UI mode reads `[[ui_reviewer]]` first and leaves a parity claim `BLOCKED` unless captures come from the real app at the pinned head. Budget and effort: rule only.
 
 ## 12. Write it where the next agent will find it (`handoff`)
 
