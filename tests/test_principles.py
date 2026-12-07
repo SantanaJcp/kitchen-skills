@@ -98,10 +98,14 @@ class Principles(unittest.TestCase):
         self.assertRegex(text, r"\*\*UI\*\* \(", "UI is a review mode next to Diff and Design")
         self.assertIn("`manifest.json`", text, "UI mode pins captures through a manifest")
         self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*model vendor", "UI reviewers are filtered by model vendor")
-        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*`\[\[reviewer\.<vendor>\]\]`", "no UI reviewer falls back aloud to the vendor panel")
+        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*not a failure while another cross-vendor entry survives", "filtering a mixed UI panel must not falsely trigger session fallback")
+        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*reachable.*`\[\[reviewer\.<vendor>\]\]`", "missing or unreachable UI reviewers fall back aloud to the vendor panel")
         self.assertRegex(text, r"`\*-preview\.html`.*`BLOCKED`, never `PASS`", "a preview harness cannot prove parity")
-        self.assertRegex(text, r"`sha` (is not|!=|differs from) `head`.*`BLOCKED`|`BLOCKED`.*`sha` (is not|!=|differs from) `head`", "captures from another SHA cannot prove parity")
+        self.assertRegex(text, r"served-instance.*`head`.*`BLOCKED`", "unproven served-instance SHA must leave parity BLOCKED")
+        self.assertRegex(text, r"On a design proposal.*no implementation parity claim", "proposal pre-critique must not be blocked by the PR real-app gate")
         self.assertRegex(text, r"UI review budget.*1 round.*design proposal.*2 rounds.*PR", "UI review has its own round budget")
+        reply = text.split("## Reply", 1)[1]
+        self.assertRegex(reply, r"`BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge", "lead reply must preserve BLOCKED and block merge")
 
     def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))

@@ -12,7 +12,7 @@ A model from another vendor checks the final work. The lead filters findings ins
 
 - Identify the authoring model and its vendor (`claude`, `codex` for OpenAI/GPT, or `gemini`) from `Co-Authored-By`, the brief, or the delegator. State both in one line. If unknown, treat both as your own model and vendor.
 - If another lead launched you as a reviewer, review and return. Launch no reviewers.
-- Pick a mode: **Diff** (resolve base and head SHAs, run `git diff --stat <base>...<head>`, fail on empty diff), **Design** (pin SHA and exact files or folders), **Design+diff** (both, with Design findings reported separately), or **UI** (pin `base` and `head` SHAs; the frozen approved reference, which is `approved/` at its pinned SHA when a design exists, else the current-app baseline; and a captures directory whose `manifest.json` gives each capture's `url`, `sha`, `viewport`, `state`, and `rows`).
+- Pick a mode: **Diff** (resolve base and head SHAs, run `git diff --stat <base>...<head>`, fail on empty diff), **Design** (pin SHA and exact files or folders), **Design+diff** (both, with Design findings reported separately), or **UI** (on a PR: pin `base` and `head` SHAs, the frozen approved reference `approved/` or current-app baseline, and a captures folder whose `manifest.json` records `url`, `sha`, served-instance verification, `viewport`, `state`, and `rows`; on a design proposal: pin the proposal PNGs, `DESIGN.md`, and current-app captures).
 - State intent in two lines and quote the originating request.
 
 ## 1. Reviewers (one run per reviewer)
@@ -20,11 +20,11 @@ A model from another vendor checks the final work. The lead filters findings ins
 Read `~/.config/kitchen/models.toml` directly (`[[reviewer.<vendor>]]`, where `<vendor>` is `claude`, `codex`, or `gemini`; multiple entries form a panel).
 
 - **Refuse same-vendor review:** judge self-review by the model's vendor, not the provider name alone. `claude-*` (including `claude-fable-*`) is `claude`, `gpt-*` / `codex` is `codex`, and `gemini-*` is `gemini`. A multi-model provider such as `antigravity` running a `claude-*` model is still vendor `claude` and stays refused for a `claude` author.
-- **UI reviewers:** in UI mode, read the optional flat `[[ui_reviewer]]` array first (entries on any provider) and refuse every entry whose model vendor matches the author's model vendor, never judging by provider name alone. If no `[[ui_reviewer]]` entry is configured or survives that check, fall back aloud to `[[reviewer.<vendor>]]` and say so in `Reviewers run`; if none of those is configured or reachable, the session-model fallback below applies.
+- **UI reviewers:** in UI mode, read the optional flat `[[ui_reviewer]]` array first (entries on any provider) and filter out entries whose model vendor matches the author's model vendor, never judging by provider name alone. Filtering a same-vendor entry from a mixed `[[ui_reviewer]]` list is not a failure while another cross-vendor entry survives. If no `[[ui_reviewer]]` entry is configured, survives the vendor filter, or is reachable, fall back aloud to `[[reviewer.<vendor>]]` and say so in `Reviewers run`; only if that selected panel also has no usable cross-model reviewer does the session-model fallback below apply.
 - Run **one** review pass per configured reviewer in parallel, saving each output to `$DIR/review-<n>.md`. If you are already from another vendor than the author, act as one reviewer yourself and launch only the other configured entries.
 - **T3 Code:** launch one async `delegate_task` per reviewer (`role: "review"`, distinct `clientRequestId`). Match the provider instance from `orchestrator_capabilities` (`claudeAgent`, `codex`, or `antigravity`) and pass the entry's exact `model` as `target.model`; never leave model choice to T3. Credit the review as cross-model only when the run's executed model is from another vendor; otherwise it is a refused reviewer. Map the entry's effort setting to that provider's option (`effort` for `claudeAgent`, `reasoningEffort` for `codex`, `thought_level` for `antigravity`), plus `tier` when supported.
 - **CLI:** run `codex exec --skip-git-repo-check -s read-only ... -o "$DIR/review-<n>.md" "<prompt>"` or `claude -p "<prompt>" > "$DIR/review-<n>.md"`. Providers without a read-only CLI path run through T3 Code.
-- **Fallback, said aloud** (`no-fallbacks` exception): if no reviewer is configured for the author's vendor, or a configured reviewer is refused or unreachable, run the review on the session model (`$DIR/review-<n>-session.md`). Open the reply with `not a cross-model review`, naming each missing or failed reviewer and its error. Confirm every output file is non-empty before reading; a missing review is a gap, not a pass.
+- **Fallback, said aloud** (`no-fallbacks` exception): if the selected reviewer panel has no configured, cross-vendor, reachable entry (or a reviewer in that selected panel fails at runtime), run the missing slot on the session model (`$DIR/review-<n>-session.md`). Open the reply with `not a cross-model review`, naming each missing or failed reviewer and its error. Confirm every output file is non-empty before reading; a missing review is a gap, not a pass.
 
 ## 2. Single reviewer prompt
 
@@ -59,10 +59,11 @@ Every finding cites `file:line`, a concrete failure path, measured (command + re
 In UI mode, append this block to the prompt:
 
 ```
-Captures: <dir>/manifest.json. Approved reference: <approved/ at SHA | current-app baseline at SHA>.
-Matching-surface gate: parity is provable only from captures of the real running app at pinned head (every manifest `sha` equals head; `url` is a real app route). Captures from an isolated `*-preview.html` harness leave the parity claim `BLOCKED`, never `PASS`, and so does any capture whose `sha` is not `head`.
+Target: <PR implementation | design proposal>.
+Captures: <dir>/manifest.json. Approved reference: <approved/ at SHA | current-app baseline at SHA | DESIGN.md + current-app captures (proposal)>.
+Matching-surface gate (PR implementation only): parity is provable only from captures of the real running app built at pinned head (every manifest `sha` equals head, `url` is a real app route, and the manifest records served-instance verification such as `doctor` or a live build-SHA check proving the running process is `head`). Captures from an isolated `*-preview.html` harness, any capture whose `sha` is not `head`, or an unproven served-instance SHA leave the parity claim `BLOCKED`, never `PASS`. On a design proposal (before implementation), critique the rendered proposal PNGs against `DESIGN.md` and current-app captures instead; make no implementation parity claim.
 Rubric, per viewport and state in the manifest:
-1. Parity with the approved reference.
+1. Parity with the approved reference (or fit with `DESIGN.md` and current-app flow on a proposal).
 2. Inventory of routes, controls, and feature flags; a silent removal is a finding unless approved.
 3. Real data and layout: 0, 1, and dense rows, long text, horizontal overflow, scrollbars, on-screen keyboards.
 4. Interaction states: target size, focus, hover-only controls, loading, empty, error.
@@ -81,6 +82,6 @@ Every UI finding cites the PNG path, viewport, state, element or bbox, a concret
 
 ## Reply
 
-Report in this order: Verdict (starting with `not a cross-model review` + errors if fallback ran); author model, vendor, and review route; Act on; Consider; Noted; Dismissed; Merge danger; reviewers run (route, provider/model/effort/tier, output files). Change no code during the review unless asked.
+Report in this order: Verdict (starting with `not a cross-model review` + errors if fallback ran); author model, vendor, and review route; Act on; Consider; Noted; Dismissed; Merge danger; reviewers run (route, provider/model/effort/tier, output files). Never upgrade `ISSUES`, `BLOCKED`, or missing evidence to `PASS`: a `BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge even when `Act on` is empty. Change no code during the review unless asked.
 
 Principles (the kitchen's PRINCIPLES.md): `cross-review`, `evidence`, `no-fallbacks`.
