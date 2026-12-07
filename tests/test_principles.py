@@ -105,7 +105,7 @@ class Principles(unittest.TestCase):
         self.assertRegex(text, r"On a design proposal.*no implementation parity claim", "proposal pre-critique must not be blocked by the PR real-app gate")
         self.assertRegex(text, r"UI review budget.*1 round.*design proposal.*2 rounds.*PR", "UI review has its own round budget")
         reply = text.split("## Reply", 1)[1]
-        self.assertRegex(reply, r"`BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge", "lead reply must preserve BLOCKED and block merge")
+        self.assertRegex(reply, r"`BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge even when `Act on` is empty", "lead reply must preserve BLOCKED and block merge even when Act on is empty")
 
     def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))
