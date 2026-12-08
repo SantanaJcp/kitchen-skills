@@ -78,7 +78,7 @@ AG_ENVELOPE = re.compile(
     re.S,
 )
 AG_LEADING_T3 = re.compile(r"^\s*<t3_code_instructions>.*?</t3_code_instructions>\s*", re.S)
-AG_TRAILING_RUNTIME = re.compile(r"\s*<runtime_info>.*?</runtime_info>\s*$", re.S)
+AG_TRAILING_RUNTIME = re.compile(r"\s*<runtime_info>(?:(?!</?runtime_info>).)*</runtime_info>\s*$", re.S)
 AG_REQUEST = re.compile(r"^\s*<user_request>(.*)</user_request>\s*$", re.S)
 AG_CUT = re.compile(r"<truncated \d+ bytes>")
 AG_CUT_TEXT = "[prompt cut in transcript.jsonl and not in transcript_full.jsonl]"
@@ -209,6 +209,8 @@ def agent_launches(since, claude_roots: list[Path], antigravity_roots: list[Path
                             if T3_LAUNCH.search(json.dumps({"name": tool_name}, separators=(",", ":"))):
                                 # the new thread's directory is chosen by T3 (often a fresh worktree), so it cannot be matched
                                 target = _t3_target(tool_name, part.get("input"))
+                                if tool_name.endswith("t3_thread_send") and target is None:
+                                    continue  # without a usable destination threadId, never match across other sessions
                                 for text in t3_texts(part.get("input")):
                                     launches.append({"command": " ".join(text.split()), "dir": None, "ts": ts,
                                                      "any_dir": True, "target_session": target})
@@ -361,7 +363,7 @@ class AntigravityFull:
             return None
         if "source" in event and full.get("source") != event.get("source"):
             return None
-        if isinstance(event.get("created_at"), str) and isinstance(full.get("created_at"), str) and full["created_at"] != event["created_at"]:
+        if isinstance(event.get("created_at"), str) and full.get("created_at") != event["created_at"]:
             return None
         if name in (full.get("truncated_fields") or []) or name not in full:
             return None
@@ -402,11 +404,10 @@ def antigravity_prompts(root: Path, since, launches: list[dict], seen_files: set
         try:
             if antigravity_stale(transcript, since):
                 continue
-            session, full = antigravity_session_id(transcript), AntigravityFull(transcript)
+            session, full = antigravity_session_id(Path(real)), AntigravityFull(transcript)
             with transcript.open(encoding="utf-8", errors="replace") as handle:
                 for number, line in enumerate(handle):
-                    stripped = line.strip()
-                    if not stripped or ('"USER_INPUT"' not in line and stripped.endswith("}")):
+                    if not line.strip():
                         continue
                     try:
                         event = json.loads(line)
@@ -535,6 +536,8 @@ def antigravity_launches(root: Path, since) -> tuple[list[dict], str | None]:
                         if tool:
                             # like Claude's T3 launches: T3 picks the new thread's directory, so only text and time match
                             target = _t3_target(resolved_tool, args)
+                            if resolved_tool.endswith("t3_thread_send") and target is None:
+                                continue  # a cut send that lost threadId must not match prompts in other sessions
                             launches += [{"command": " ".join(text.split()), "dir": None, "ts": ts,
                                           "any_dir": True, "target_session": target} for text in t3_texts(args)]
                         elif name == "run_command":

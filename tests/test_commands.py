@@ -322,7 +322,7 @@ class RetroTests(KitchenFixture):
     def test_antigravity_preserves_xml_tight_banners_ambiguous_full_relative_cwd_and_symlinks(self):
         cli = self.home / ".gemini" / "antigravity-cli" / "brain"
         xml_cli = "Please parse <user_request>example</user_request> cleanly"
-        xml_t3 = "Keep <t3_code_instructions>literal</t3_code_instructions> intact"
+        xml_t3 = "Keep <t3_code_instructions>literal</t3_code_instructions> and <runtime_info>sample</runtime_info> intact"
         not_banner = "[T3 Code: scheduled task setup] cómo lo configuro?"
         self.write_antigravity(cli, "xml-1", [
             self.ag_input(0, self.ag_envelope(xml_cli, wrapped=False)),
@@ -330,40 +330,51 @@ class RetroTests(KitchenFixture):
             self.ag_input(2, self.ag_envelope(not_banner), ts="2099-01-01T10:02:00Z"),
         ])
 
-        # Ambiguous duplicate step_index and mismatched created_at in transcript_full.jsonl must stay unknown.
+        # Ambiguous duplicate step_index, mismatched created_at, and missing created_at in full log must stay unknown.
         cut = self.ag_envelope("ignored")[:50] + "\n<truncated 800 bytes>\n" + self.ag_envelope("ignored")[-60:]
         self.write_antigravity(cli, "ambig", [
             self.ag_input(4, cut, truncated_fields=["content"], ts="2099-01-01T10:03:00Z"),
             self.ag_input(5, cut, truncated_fields=["content"], ts="2099-01-01T10:04:00Z"),
+            self.ag_input(6, cut, truncated_fields=["content"], ts="2099-01-01T10:05:00Z"),
         ], full=[
             self.ag_input(4, self.ag_envelope("wrong one"), ts="2099-01-01T10:03:00Z"),
             self.ag_input(4, self.ag_envelope("wrong two"), ts="2099-01-01T10:03:00Z"),
             self.ag_input(5, self.ag_envelope("wrong timestamp"), ts="2099-01-01T11:59:00Z"),
+            {"step_index": 6, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": self.ag_envelope("missing ts")},
         ])
 
-        # Symlinked session directory across a second Antigravity root is counted once.
+        # Symlinked session directory across a second Antigravity root is counted once with its resolved session id.
         mirror = self.home / "mirror-ag" / "brain"
         mirror.mkdir(parents=True)
         (mirror / "xml-1-link").symlink_to(cli / "xml-1")
         (self.home / "config").mkdir(exist_ok=True)
         (self.home / "config" / "retro-sources.txt").write_text(f"{mirror}\n")
 
-        # Relative Cwd in run_command must never resolve against kitchen retro's own cwd.
+        # Relative Cwd in run_command must never resolve against kitchen retro's own cwd, and a t3_thread_send that lost
+        # its destination threadId must not match prompts in other sessions.
         rel_probe = "Relative cwd prompt that should not link to retro cwd"
+        lost_dest = "Message from a cut send whose threadId was lost"
         sub = self.home / "relsub"
         sub.mkdir()
         self.write_antigravity(cli, "rel-lead", [{
             "step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:50Z",
-            "tool_calls": [{"name": "run_command", "args": self.compact_args({"CommandLine": f"claude -p '{rel_probe}'", "Cwd": "relsub"})}],
+            "tool_calls": [
+                {"name": "run_command", "args": self.compact_args({"CommandLine": f"claude -p '{rel_probe}'", "Cwd": "relsub"})},
+                {"name": "mcp_t3-code_t3_thread_send", "args": self.compact_args({"message": lost_dest})},
+            ],
         }])
         sdk = {"entrypoint": "sdk-ts", "origin": None, "promptSource": "sdk"}
         self.write_claude([self.claude_event(rel_probe, **sdk, cwd=str(sub))], session="rel-child", folder="-relsub")
+        self.write_codex("bystander", "vscode", [(lost_dest, False)])
 
-        self.assertEqual(self.texts("--tool", "antigravity"), [xml_cli, xml_t3, not_banner])
-        ambig = [p for p in json.loads(self.retro("--tool", "antigravity", "--include-automated").stdout) if p["session"] == "ambig"]
-        self.assertEqual([p["excluded"] for p in ambig], ["unknown", "unknown"])
+        ag_all = json.loads(self.retro("--tool", "antigravity", "--include-automated").stdout)
+        self.assertEqual([p["text"] for p in ag_all if p["excluded"] is None], [xml_cli, xml_t3, not_banner])
+        self.assertEqual({p["session"] for p in ag_all if p["excluded"] is None}, {"xml-1"})
+        ambig = [p for p in ag_all if p["session"] == "ambig"]
+        self.assertEqual([p["excluded"] for p in ambig], ["unknown", "unknown", "unknown"])
         rel = json.loads(self.retro("--tool", "claude", "--include-automated").stdout)
         self.assertEqual([p["excluded"] for p in rel], ["unknown"], "relative Cwd cannot prove linked launch")
+        self.assertEqual(self.texts("--tool", "codex"), [lost_dest], "t3_thread_send without threadId must not exclude another session")
 
     def test_antigravity_malformed_lines_and_unreadable_sources_report_truthful_coverage(self):
         cli = self.home / ".gemini" / "antigravity-cli" / "brain"
@@ -372,13 +383,14 @@ class RetroTests(KitchenFixture):
         log.write_text(
             json.dumps(self.ag_input(0, self.ag_envelope("bueno", wrapped=False))) + "\n"
             + '{"step_index": 1, "type": "USER_INPUT", broken\n'
+            + '{"step_index": 3,}\n'
             + json.dumps({"step_index": 2, "source": "USER_EXPLICIT", "type": "USER_INPUT",
                           "created_at": 1700000000, "content": self.ag_envelope("numeric ts", wrapped=False)}) + "\n"
         )
         res = self.kitchen("retro", "--since", "1d", "--tool", "antigravity", cwd=self.home)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.texts("--tool", "antigravity"), ["bueno"])
-        self.assertIn("partial (2 malformed)", res.stdout.splitlines()[-1])
+        self.assertIn("partial (3 malformed)", res.stdout.splitlines()[-1])
 
         if os.geteuid() == 0:
             return
