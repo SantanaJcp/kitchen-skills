@@ -93,6 +93,20 @@ class Principles(unittest.TestCase):
                 self.assertIn(pair, text, "each T3 provider maps effort to its own option")
         self.assertIn("`target.model`", text, "T3 reviewers must pin the configured model, not leave the choice to T3")
 
+    def test_second_opinion_defines_ui_mode_and_surface_gate(self):
+        text = (REPO / "skills" / "second-opinion" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"\*\*UI\*\* \(", "UI is a review mode next to Diff and Design")
+        self.assertIn("`manifest.json`", text, "UI mode pins captures through a manifest")
+        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*model vendor", "UI reviewers are filtered by model vendor")
+        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*not a failure while another cross-vendor entry survives", "filtering a mixed UI panel must not falsely trigger session fallback")
+        self.assertRegex(text, r"`\[\[ui_reviewer\]\]`.*reachable.*`\[\[reviewer\.<vendor>\]\]`", "missing or unreachable UI reviewers fall back aloud to the vendor panel")
+        self.assertRegex(text, r"`\*-preview\.html`.*`BLOCKED`, never `PASS`", "a preview harness cannot prove parity")
+        self.assertRegex(text, r"served-instance.*`head`.*`BLOCKED`", "unproven served-instance SHA must leave parity BLOCKED")
+        self.assertRegex(text, r"On a design proposal.*no implementation parity claim", "proposal pre-critique must not be blocked by the PR real-app gate")
+        self.assertRegex(text, r"UI review budget.*1 round.*design proposal.*2 rounds.*PR", "UI review has its own round budget")
+        reply = text.split("## Reply", 1)[1]
+        self.assertRegex(reply, r"`BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge even when `Act on` is empty", "lead reply must preserve BLOCKED and block merge even when Act on is empty")
+
     def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())

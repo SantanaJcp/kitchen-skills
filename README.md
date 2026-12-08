@@ -97,6 +97,14 @@ provider = "claude"
 model = "default"
 effort = "high"
 tier = "standard"
+
+# Optional: UI-mode reviewers, a flat list on any provider. second-opinion
+# refuses an entry whose model vendor matches the author's, and falls back
+# aloud to [[reviewer.<vendor>]] when none is left.
+# [[ui_reviewer]]
+# provider = "antigravity"
+# model = "gemini-..."
+# effort = "high"
 ```
 
 - `denylist.txt`: private terms (one per line) blocked in this public repo by `kitchen check` and `kitchen-guard`.
