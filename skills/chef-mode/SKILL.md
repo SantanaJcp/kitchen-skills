@@ -43,6 +43,7 @@ Read `../<skill>/SKILL.md` in full before the step that needs it (kitchen skills
 | Repeated corrections retrospective | `retro` |
 | Verify skill audit | `audit-verification` |
 | Model-check an invariant / `formal-<area>` drift | `formal-verification` |
+| High-stakes backend, data, or architecture bakeoff measured head-to-head | [playbooks/arena.md](playbooks/arena.md) |
 | Feature, fix, or refactor | Work loop: goal first -> grep `decisions.md` -> smallest change -> `no-comments` (code diffs) -> verify (`bin/check` + `verify-*`) -> `second-opinion` -> merge per rung |
 
 ## Doors and autonomy ladder
