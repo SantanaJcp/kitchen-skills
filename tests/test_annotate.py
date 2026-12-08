@@ -12,9 +12,11 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+import zlib
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -24,11 +26,17 @@ CORPUS = REPO / "tests" / "corpus" / "annotate"
 FIXTURE = CORPUS / "proposal.html"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 NOTES = {"rev": "r2", "notes": [
-    {"id": "n1", "anchor": "data-ann", "regionId": "filters", "selector": '[data-ann="filters"]',
+    {"id": "n1", "rev": "r2", "anchor": "data-ann", "regionId": "filters", "selector": '[data-ann="filters"]',
      "bbox": {"x": 24, "y": 80, "w": 400, "h": 36}, "comment": "Filtros más compactos"},
-    {"id": "n2", "anchor": "region", "regionId": None, "selector": None,
+    {"id": "n2", "rev": "r2", "anchor": "region", "regionId": None, "selector": None,
      "bbox": {"x": 40, "y": 140, "w": 300, "h": 90}, "comment": "Añadir acción rápida aquí, por favor"},
-    {"id": "n3", "anchor": "data-ann", "regionId": "header", "selector": '[data-ann="header"]', "comment": "Sin bbox: rect vivo"},
+    {"id": "n3", "rev": "r2", "anchor": "data-ann", "regionId": "header", "selector": '[data-ann="header"]', "comment": "Sin bbox: rect vivo"},
+]}
+VARIANT_STATE_NOTES = {"rev": "r2", "notes": [
+    {"id": "n1", "rev": "r2", "v": "b", "state": "dense", "anchor": "data-ann", "regionId": "filters",
+     "selector": '[data-ann="filters"]', "comment": "Live filters on v=b dense"},
+    {"id": "n2", "rev": "r2", "v": "a", "state": "empty", "anchor": "region", "regionId": None,
+     "selector": None, "bbox": {"x": 10, "y": 10, "w": 100, "h": 40}, "comment": "Hidden on v=b dense"},
 ]}
 
 
@@ -41,6 +49,78 @@ def find_chromium():
         if path := shutil.which(name):
             return path
     return None
+
+
+def decode_png_rows(data: bytes, max_rows: int) -> tuple[int, int, int, list[bytearray]]:
+    """Decode the first max_rows scanlines of an 8-bit non-interlaced RGB/RGBA PNG using stdlib only."""
+    if not data.startswith(PNG_SIGNATURE):
+        raise ValueError("not a PNG")
+    pos = len(PNG_SIGNATURE)
+    idat = bytearray()
+    width = height = bit_depth = color_type = interlace = 0
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            break
+    if bit_depth != 8 or interlace != 0 or color_type not in (2, 6):
+        raise ValueError(f"unsupported PNG format: bit_depth={bit_depth}, color_type={color_type}, interlace={interlace}")
+    bpp = 3 if color_type == 2 else 4
+    stride = width * bpp
+    raw = zlib.decompress(bytes(idat))
+    rows = []
+    prev = bytearray(stride)
+    limit = min(height, max_rows)
+    for y in range(limit):
+        start = y * (stride + 1)
+        ftype = raw[start]
+        line = bytearray(raw[start + 1:start + 1 + stride])
+        if ftype == 1:
+            for i in range(bpp, stride):
+                line[i] = (line[i] + line[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = line[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 0xFF
+        elif ftype != 0:
+            raise ValueError(f"unsupported PNG filter type {ftype}")
+        rows.append(line)
+        prev = line
+    return width, height, bpp, rows
+
+
+def reap(procs: list[subprocess.Popen]) -> None:
+    """Terminate, kill if needed, reap every live subprocess, and close its pipes."""
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+    for p in procs:
+        if p.poll() is None:
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=5)
+        for stream in (p.stdout, p.stderr):
+            if stream:
+                stream.close()
 
 
 class Elements(HTMLParser):
@@ -83,16 +163,48 @@ class Static(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, html)
 
+    def test_launch_failure_reaps_started_processes_before_cleanup(self):
+        started = []
+
+        class FailingBatch(Playback):
+            RUNS = {"first": ("dump", "proposal.html"), "boom": ("dump", "proposal.html")}
+
+            @classmethod
+            def launch(cls, chromium, name, mode, url):
+                if name == "boom":
+                    raise RuntimeError("simulated browser launch failure")
+                p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                started.append(p)
+                return p
+
+        orig_find = find_chromium
+        try:
+            globals()["find_chromium"] = lambda: "fake-chromium"
+            with self.assertRaisesRegex(RuntimeError, "simulated browser launch failure"):
+                FailingBatch.setUpClass()
+        finally:
+            globals()["find_chromium"] = orig_find
+
+        self.assertEqual(len(started), 1)
+        self.assertIsNotNone(started[0].poll(), "already-started subprocess must be terminated and reaped")
+        self.assertFalse(FailingBatch.tmp.exists(), "throwaway directory must be deleted on setup failure")
+
 
 class Playback(unittest.TestCase):
     """One parallel batch of headless Chromium runs; each test reads its own result."""
 
     RUNS = {
         "notes": ("dump", "proposal.html#ann=" + b64url(NOTES) + "&focus=n2"),
+        "variant_state": ("dump", "proposal.html?v=b&state=dense#ann=" + b64url(VARIANT_STATE_NOTES) + "&focus=n1"),
         "raw_list": ("dump", "proposal.html#ann=" + b64url(NOTES["notes"][:1])),
+        "raw_no_rev": ("dump", "proposal.html#ann=" + b64url([{k: v for k, v in NOTES["notes"][0].items() if k != "rev"}])),
+        "empty_rev": ("dump", "proposal.html#ann=" + b64url({"rev": "", "notes": NOTES["notes"][:1]})),
         "garbage": ("dump", "proposal.html#ann=!!!"),
         "not_json": ("dump", "proposal.html#ann=" + base64.urlsafe_b64encode(b"{nope").decode().rstrip("=")),
-        "stale": ("dump", "proposal.html#ann=" + b64url({**NOTES, "rev": "r1"})),
+        "stale": ("dump", "proposal.html#ann=" + b64url({"rev": "r1", "notes": [{**n, "rev": "r1"} for n in NOTES["notes"]]})),
+        "raw_stale": ("dump", "proposal.html#ann=" + b64url([{**NOTES["notes"][0], "rev": "r1"}])),
+        "focus_mismatch": ("dump", "proposal.html?v=a#ann=" + b64url(VARIANT_STATE_NOTES) + "&focus=n1"),
         "plain": ("dump", "proposal.html?v=b&state=dense"),
         "drive": ("dump", "drive.html?v=a"),
         "png": ("screenshot", "proposal.html#ann=" + b64url(NOTES) + "&focus=n1"),
@@ -103,23 +215,38 @@ class Playback(unittest.TestCase):
         chromium = find_chromium()
         if not chromium:
             raise unittest.SkipTest("no chromium or google-chrome on PATH: live playback checks skipped, not passed")
-        cls.tmp = Path(tempfile.mkdtemp(prefix="kitchen-annotate-"))
-        site = cls.tmp / "site"
-        site.mkdir()
-        for page in ("proposal.html", "drive.html"):
-            shutil.copy(CORPUS / page, site / page)
-        if ANNOTATE.is_file():
-            shutil.copy(ANNOTATE, site / "annotate.js")
-        handler = functools.partial(Quiet, directory=str(site))
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
-        base = f"http://127.0.0.1:{cls.server.server_address[1]}/"
+        cls.tmp = None
+        cls.server = None
+        cls.procs = []
         try:
-            procs = {name: cls.launch(chromium, name, mode, base + suffix) for name, (mode, suffix) in cls.RUNS.items()}
-            cls.results = {name: (p.communicate(timeout=60), p.returncode) for name, p in procs.items()}
+            cls.tmp = Path(tempfile.mkdtemp(prefix="kitchen-annotate-"))
+            site = cls.tmp / "site"
+            site.mkdir()
+            for page in ("proposal.html", "drive.html"):
+                shutil.copy(CORPUS / page, site / page)
+            if ANNOTATE.is_file():
+                shutil.copy(ANNOTATE, site / "annotate.js")
+            handler = functools.partial(Quiet, directory=str(site))
+            cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+            cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}/"
+            cls.chromium = chromium
+            cls.results = cls.run_batch(cls.RUNS)
         except BaseException:
             cls.tearDownClass()
             raise
+
+    @classmethod
+    def run_batch(cls, runs: dict) -> dict:
+        batch = {}
+        try:
+            for name, (mode, suffix) in runs.items():
+                p = cls.launch(cls.chromium, name, mode, cls.base + suffix)
+                cls.procs.append(p)
+                batch[name] = p
+            return {name: (p.communicate(timeout=60), p.returncode) for name, p in batch.items()}
+        finally:
+            reap(list(batch.values()))
 
     @classmethod
     def launch(cls, chromium, name, mode, url):
@@ -133,14 +260,18 @@ class Playback(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        reap(getattr(cls, "procs", []))
+        cls.procs = []
         server = getattr(cls, "server", None)
         if server:
             server.shutdown()
             server.server_close()
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+            cls.server = None
+        if getattr(cls, "tmp", None):
+            shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def dom(self, name) -> Elements:
-        (stdout, stderr), code = self.results[name]
+    def dom(self, name, results=None) -> Elements:
+        (stdout, stderr), code = (results or self.results)[name]
         self.assertEqual(code, 0, stderr[-2000:])
         self.assertIn("</html>", stdout, stderr[-2000:])
         return parse(stdout)
@@ -164,15 +295,37 @@ class Playback(unittest.TestCase):
         self.assertEqual([e for e in page.elements if "data-ann-error" in e], [])
         self.assertFalse([e for e in page.elements if "ann-bar" in e.get("class", "")], "playback is read-only: no toolbar")
 
-    def test_raw_note_list_is_accepted(self):
-        self.assertEqual(sorted(self.boxes(self.dom("raw_list"))), ["n1"])
+    def test_playback_sets_variant_and_state_before_drawing_and_filters_view(self):
+        page = self.dom("variant_state")
+        root = next(e for e in page.elements if "data-ann-variant" in e)
+        self.assertEqual((root["data-ann-variant"], root["data-ann-state"]), ("b", "dense"))
+        self.assertEqual([e for e in page.elements if "data-ann-error" in e], [])
+        boxes = self.boxes(page)
+        self.assertEqual(sorted(boxes), ["n1"], "notes from other variants/states are hidden during playback")
+        # v=b makes header 120px + 1px border = 121px; state=dense gives .filters margin-top 40px -> top = 161px.
+        self.assertEqual(style_px(boxes["n1"])["top"], 161.0)
 
-    def test_malformed_payloads_render_an_error_banner(self):
-        for name in ("garbage", "not_json", "stale"):
+    def test_raw_note_list_with_rev_is_accepted(self):
+        page = self.dom("raw_list")
+        self.assertEqual([e for e in page.elements if "data-ann-error" in e], [])
+        self.assertEqual(sorted(self.boxes(page)), ["n1"])
+
+    def test_malformed_and_stale_payloads_reject_before_drawing(self):
+        expected = {
+            "garbage": "payload rejected",
+            "not_json": "payload rejected",
+            "empty_rev": "payload rejected",
+            "raw_no_rev": "payload rejected",
+            "stale": "ann-rev r1, page ann-rev r2",
+            "raw_stale": "ann-rev r1, page ann-rev r2",
+            "focus_mismatch": "belongs to v=b, state=dense",
+        }
+        for name, phrase in expected.items():
             with self.subTest(case=name):
                 page = self.dom(name)
                 self.assertEqual([e.get("data-ann-error") for e in page.elements if "data-ann-error" in e], ["1"])
-                self.assertIn("ann-rev r1, page ann-rev r2" if name == "stale" else "payload rejected", "".join(page.text))
+                self.assertIn(phrase, "".join(page.text))
+                self.assertEqual(self.boxes(page), {}, "rejected or stale payloads must not draw boxes")
 
     def test_annotate_mode_mounts_toolbar_with_rev_variant_and_states(self):
         page = self.dom("plain")
@@ -185,25 +338,42 @@ class Playback(unittest.TestCase):
         for label in ("r2", "1:a", "2:b", "empty", "dense", "Annotate", "0 notes", "Clear", "Export"):
             with self.subTest(label=label):
                 self.assertIn(label, text)
+        export_btn = next(e for e in page.elements if e.get("data-act") == "export")
+        self.assertIn("disabled", export_btn, "Export is disabled when there are 0 notes")
         pressed = [e for e in page.elements if e.get("aria-pressed") == "true"]
         self.assertEqual(len(pressed), 2, "exactly the current variant and state chips are pressed")
 
-    def test_annotate_mode_intercepts_clicks_and_records_typed_notes(self):
+    def test_annotate_mode_intercepts_clicks_handles_cancel_and_roundtrips_export(self):
         page = self.dom("drive")
         result = json.loads(next(t for t in page.text if t.startswith('{"pageClicks"')))
+        self.assertTrue(result["exportDisabledWhenEmpty"], "Export starts disabled with 0 notes")
         self.assertEqual(result["pageClicks"], 1, "the page never sees a click while annotating, and does after")
-        self.assertEqual(result["focused"], [True, True, True], "the note textarea has focus as soon as it opens")
+        self.assertEqual(result["focused"], [True, True, True, True, True], "the note textarea has focus as soon as it opens")
         self.assertFalse(result["popoverAfterEscape"], "Escape cancels")
+        self.assertTrue(result["previewDuringDrag"])
+        self.assertFalse(result["popoverAfterWrongPointer"], "foreign pointerId cannot finish an active drag")
+        self.assertFalse(result["previewAfterCancel"], "pointercancel removes the drag preview")
+        self.assertFalse(result["popoverAfterCancel"], "pointerup after pointercancel does not open a popover")
+        self.assertFalse(result["previewAfterToggleOff"], "turning Annotate off removes the drag preview")
+        self.assertFalse(result["popoverAfterToggleOff"], "pointerup after turning Annotate off does not open a popover")
+        self.assertEqual(result["boxesOnA"], ["n1", "n2", "n3", "n4", "n5"])
+        self.assertEqual(result["boxesOnB"], [], "switching variant hides notes belonging to variant a")
         notes = result["stored"]
         self.assertEqual([(n["id"], n["anchor"], n["regionId"], n["comment"]) for n in notes], [
             ("n1", "data-ann", "filters", "Más aire, por favor"),
             ("n2", "css-path", None, "css path"),
-            ("n3", "region", None, "región")])
+            ("n3", "region", None, "región"),
+            ("n4", "css-path", None, "custom tag"),
+            ("n5", "data-ann", "pinned", "fijo al hacer scroll")])
         self.assertEqual(notes[0]["selector"], '[data-ann="filters"]')
-        self.assertEqual(notes[0]["bbox"], {"x": 0, "y": 0, "w": 1280, "h": 240}, "snaps to the section: 200px + 2 x 20px padding")
+        self.assertEqual(notes[0]["bbox"], {"x": 0, "y": 0, "w": 1280, "h": 240})
         self.assertEqual(notes[1]["selector"], "body > section:nth-of-type(2) > p > em")
         self.assertEqual(notes[2]["bbox"], {"x": 100, "y": 300, "w": 200, "h": 80})
         self.assertIsNone(notes[2]["selector"])
+        self.assertIn(r"x-tag\.dot", notes[3]["selector"], "custom element tag name with dot is CSS-escaped")
+        self.assertTrue(result["dotMatches"], "escaped custom-element selector resolves back to the clicked node")
+        self.assertEqual((notes[4]["scrollX"], notes[4]["scrollY"]), (250, 900))
+        self.assertEqual(notes[4]["bbox"], {"x": 1150, "y": 900, "w": 200, "h": 40})
         for n in notes:
             with self.subTest(note=n["id"]):
                 self.assertEqual((n["rev"], n["v"], n["viewport"]["w"]), ("r9", "a", 1280))
@@ -211,13 +381,49 @@ class Playback(unittest.TestCase):
         self.assertEqual((result["variant"], result["search"]), ("b", "?v=b"), "key 2 switches to the second variant in the URL")
         self.assertEqual(result["changes"], [{"v": "b", "state": ""}])
 
-    def test_screenshot_is_a_2x_png(self):
+        # Round-trip the actual Export output (#ann=<base64url>) back through headless Chromium playback.
+        match = re.search(r"Playback:\s*#ann=([A-Za-z0-9_-]+)", result["exported"])
+        self.assertIsNotNone(match, "Export modal emits a Playback #ann= hash")
+        exported_hash = match.group(1)
+        roundtrip = self.run_batch({
+            "rt_utf8": ("dump", f"drive.html?v=a#ann={exported_hash}&focus=n1"),
+            "rt_fixed": ("dump", f"drive.html?v=a#ann={exported_hash}&focus=n5"),
+        })
+        utf8_data = json.loads(next(t for t in self.dom("rt_utf8", roundtrip).text if t.startswith('{"playback"')))
+        self.assertEqual(utf8_data["errors"], [])
+        self.assertEqual(sorted(utf8_data["boxes"]), ["n1", "n2", "n3", "n4", "n5"])
+        self.assertEqual(utf8_data["boxes"]["n1"]["focus"], "1")
+        self.assertIn("#1 Más aire, por favor", utf8_data["boxes"]["n1"]["text"])
+
+        fixed_data = json.loads(next(t for t in self.dom("rt_fixed", roundtrip).text if t.startswith('{"playback"')))
+        self.assertEqual(fixed_data["errors"], [])
+        self.assertEqual((fixed_data["scrollX"], fixed_data["scrollY"]), (250, 900), "playback replays captured scrollX and scrollY")
+        self.assertEqual(fixed_data["boxes"]["n5"]["rect"], fixed_data["pinnedRect"],
+                         "fixed header box aligns with the fixed header at the replayed scroll offset")
+
+    def test_screenshot_is_a_2x_png_with_focus_overlay(self):
         (_, stderr), code = self.results["png"]
         self.assertEqual(code, 0, stderr[-2000:])
         data = (self.tmp / "png" / "shot.png").read_bytes()
-        self.assertTrue(data.startswith(PNG_SIGNATURE), "valid PNG signature")
-        width, height = struct.unpack(">II", data[16:24])
+        width, height, bpp, rows = decode_png_rows(data, max_rows=260)
         self.assertEqual((width, height), (2560, 1600), "--force-device-scale-factor=2 doubles the 1280x800 window")
+        error_red = 0
+        for y in range(40):
+            row = rows[y]
+            for x in range(0, width, 4):
+                r, g, b = row[x * bpp], row[x * bpp + 1], row[x * bpp + 2]
+                if 160 <= r <= 192 and g <= 16 and 16 <= b <= 48:
+                    error_red += 1
+        self.assertEqual(error_red, 0, "screenshot must not contain the #b00020 error banner")
+        # n1 is at doc (24, 80, 400, 36); scrolled to y=20 -> viewport y=60..96 -> 2x pixels x=48..848, y=72..200.
+        focus_yellow = 0
+        for y in range(60, 220):
+            row = rows[y]
+            for x in range(32, 870):
+                r, g, b = row[x * bpp], row[x * bpp + 1], row[x * bpp + 2]
+                if r >= 240 and 195 <= g <= 225 and b <= 25:
+                    focus_yellow += 1
+        self.assertGreater(focus_yellow, 500, "screenshot must render the #ffd400 focus outline and badge on n1")
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
