@@ -77,7 +77,7 @@ class Principles(unittest.TestCase):
 
     def test_reviewer_effort_lives_only_in_models_toml(self):
         level = re.compile(r"\b(low|medium|high|xhigh|max)\s+(reasoning\s+)?effort\b", re.IGNORECASE)
-        for rel in ("PRINCIPLES.md", "skills/chef-mode/SKILL.md", "skills/second-opinion/SKILL.md"):
+        for rel in ("PRINCIPLES.md", "skills/chef-mode/SKILL.md", "skills/second-opinion/SKILL.md", "skills/ui-proposal/SKILL.md"):
             with self.subTest(file=rel):
                 text = (REPO / rel).read_text(encoding="utf-8")
                 self.assertEqual([m.group(0) for m in level.finditer(text)], [], "set effort in models.toml instead")
@@ -107,6 +107,31 @@ class Principles(unittest.TestCase):
         reply = text.split("## Reply", 1)[1]
         self.assertRegex(reply, r"`BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge even when `Act on` is empty", "lead reply must preserve BLOCKED and block merge even when Act on is empty")
 
+    def test_ui_proposal_contract_and_freeze_gate(self):
+        path = REPO / "skills" / "ui-proposal" / "SKILL.md"
+        self.assertTrue(path.is_file(), "the ui-proposal skill exists")
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("disable-model-invocation: true", text, "ui-proposal is manual-only")
+        self.assertRegex(text, r"`DESIGN\.md`.*(?:missing|absent).*(?:derive|write)", "proposals anchor to DESIGN.md, written from the repo when missing")
+        self.assertRegex(text, r"inventory.*routes.*controls.*feature flags", "the current area's routes, controls and flags are inventoried")
+        self.assertRegex(text, r"\*\*1 proposal\*\*.*incremental.*one-way door.*2 structurally distinct", "incremental changes take 1 proposal unless they remove behavior (one-way door)")
+        self.assertRegex(text, r"\*\*2 structurally distinct variants\*\*.*never 3", "a new screen gets at most two structural variants")
+        self.assertIn("docs/design/<area>/proposal.html", text, "the prototype is a local file in the repo, not an external URL")
+        self.assertRegex(text, r"\?v=a\|b&state=", "every reviewable variant and state is URL-addressable")
+        self.assertIn('data-ann="<id>"', text, "commentable regions carry data-ann ids")
+        self.assertIn('<meta name="ann-rev"', text, "the proposal carries a revision stamp")
+        self.assertIn("captures/r<n>/manifest.json", text, "proposal pre-critique writes a capture manifest")
+        self.assertRegex(text, r"\*\*1 round\*\* of `second-opinion` in \*\*UI\*\* mode", "one UI pre-critique round before the owner sees it")
+        self.assertRegex(text, r"stale.*`ann-rev`", "notes against a stale revision are rejected aloud")
+        self.assertRegex(text, r"\*\*resolution table\*\*.*`done`.*`rejected`.*`question`", "every note ID closes in a resolution table")
+        self.assertIn("Freeze `docs/design/<area>/approved/`", text, "the approved baseline is frozen in the repo")
+        self.assertRegex(text, r"inlined or snapshotted inside `approved/`", "frozen HTML snapshots its rendering dependencies")
+        self.assertRegex(text, r"\*\*first commit\*\* on the implementation branch, before any production code", "the freeze lands before any production code")
+        self.assertIn("git diff --quiet <freeze-sha> <head> -- docs/design/<area>/approved/", text, "implementation PRs check approved/ against pinned head")
+        self.assertIn("--bind 127.0.0.1", text, "the review server binds loopback only")
+        self.assertEqual(text.count("0.0.0.0"), text.count("Never bind `0.0.0.0`"), "0.0.0.0 appears only as a prohibition")
+        self.assertNotIn("—", text, "no em dashes")
+
     def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())
@@ -130,7 +155,7 @@ class Principles(unittest.TestCase):
         routed = {name for row in section.splitlines() if row.startswith("|")
                   for name in NAME.findall(row.rstrip(" |").rsplit("|", 1)[-1])}
         skills = {p.parent.name for p in REPO.glob("skills/*/SKILL.md")} - {"chef-mode"}
-        self.assertEqual(len(skills), 13, "all 14 skills stay")
+        self.assertEqual(len(skills), 14, "all 15 skills stay")
         self.assertEqual(sorted(skills - routed - set(OWNER_TYPED)), [], "add a row to chef-mode's playbook table")
         self.assertEqual(sorted(set(OWNER_TYPED) - skills), [], "drop a gone skill from OWNER_TYPED")
 

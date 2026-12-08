@@ -69,7 +69,7 @@ The owner's attention is the scarcest resource in the kitchen. On reversible wor
 - **When:** planning, reporting, designing any check or automation.
 - **Includes (pstack):**
   - [*Never Block on the Human*](principles/never-block-on-the-human.md): tempted to ask "should I do X?" on reversible work; never a one-way door, nor anything sent or published.
-- **Enforced by:** the kitchen stays off until the owner types `/chef-mode`, and `install` writes nothing every session reads; the nightly guard notifies only on red or incomplete and opens one issue while red, closed when green; the init playbook asks the owner once, only about what the repo cannot answer; `catch-me-up`, `make-me-realize`, `feature-xray`, `sharpen`, `unslop`, `wait-what`.
+- **Enforced by:** the kitchen stays off until the owner types `/chef-mode`, and `install` writes nothing every session reads; the nightly guard notifies only on red or incomplete and opens one issue while red, closed when green; the init playbook asks the owner once, only about what the repo cannot answer; `catch-me-up`, `make-me-realize`, `feature-xray`, `sharpen`, `unslop`, `wait-what`; `ui-proposal` (the owner decides on a rendered, pre-critiqued prototype with one numbered decision).
 
 ## 7. Know your doors (`doors`)
 
@@ -79,7 +79,7 @@ A two-way door is cheap to revert: walk through it. A one-way door is not: schem
 - **When:** before any action you could not undo with one command.
 - **Includes (pstack):**
   - [*Exhaust the Design Space*](principles/exhaust-the-design-space.md): a one-way door, or a decision with no precedent in the codebase.
-- **Enforced by:** `kitchen-guard` (blocks pushes to shared branches, `--no-verify`, recursive `rm` outside temp/scratch dirs, and denylisted private terms published from the kitchen repo); the rung rules of `chef-mode`; the init playbook prints one-way doors such as rulesets as decisions, never runs them, and the owner merges its pull request; `kitchen check` blocks private data in this public repo; `.github/workflows/check.yml`.
+- **Enforced by:** `kitchen-guard` (blocks pushes to shared branches, `--no-verify`, recursive `rm` outside temp/scratch dirs, and denylisted private terms published from the kitchen repo); the rung rules of `chef-mode`; the init playbook prints one-way doors such as rulesets as decisions, never runs them, and the owner merges its pull request; `ui-proposal` (no production UI code before the owner approves a variant, and implementation PRs never edit the frozen `approved/` baseline); `kitchen check` blocks private data in this public repo; `.github/workflows/check.yml`.
 
 ## 8. Say how you know (`evidence`)
 
@@ -87,7 +87,7 @@ Label every claim: measured (you ran it; say what and what came out), inferred (
 
 - **Why:** the owner calibrates trust on the label; an inference presented as a measurement is how wrong decisions get made with confidence. The labels compress the deck's evidence ladder: reproduced it in the app, ran it, showed it cannot happen, pointed at the line, said it.
 - **When:** every report, review finding and handoff.
-- **Enforced by:** `second-opinion` findings carry measured or inferred evidence and the principle they violate; `catch-me-up`, `feature-xray`, `formal-verification` and `handoff` require evidence labels; the init pull request carries each command and its output.
+- **Enforced by:** `second-opinion` findings carry measured or inferred evidence and the principle they violate; `catch-me-up`, `feature-xray`, `formal-verification`, `handoff` and `ui-proposal` require evidence labels; the init pull request carries each command and its output.
 
 ## 9. Small, owned, short enough to read (`small-owned`)
 
@@ -142,4 +142,4 @@ Shape the code so the wrong thing is hard to write. Get the data and the scaffol
   - [*Boundary Discipline*](principles/boundary-discipline.md): wiring validation, error handling or framework adapters.
   - [*Type System Discipline*](principles/type-system-discipline.md): designing types or a signature in any typed language.
   - [*Experience First*](principles/experience-first.md): product, UX or feature-scope tradeoffs.
-- **Enforced by:** the `formal-verification` skill writes a project's riskiest promise as a model of states and steps, cited to the code, and checks it; otherwise rule only. Each project encodes its own in types and lint (`encode-lessons`).
+- **Enforced by:** the `formal-verification` skill writes a project's riskiest promise as a model of states and steps, cited to the code, and checks it; the `ui-proposal` skill shapes a UI before its code: a `DESIGN.md` anchor, URL-addressable states, and a frozen `approved/` baseline; otherwise rule only. Each project encodes its own in types and lint (`encode-lessons`).

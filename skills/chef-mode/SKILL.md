@@ -35,7 +35,8 @@ Read `../<skill>/SKILL.md` in full before the step that needs it (kitchen skills
 | "Analiza", "qué hace X", read-only area investigation | `feature-xray` |
 | Strip comment noise and workarounds before review | `no-comments` |
 | Prose, docs, READMEs, PR descriptions, or AI-tell cleanup | `unslop` |
-| Diff ready to merge, or changes to auth, tenant, sync, data, migrations | `second-opinion` |
+| Diff or UI change ready to merge, or changes to auth, tenant, sync, data, migrations | `second-opinion` |
+| New UI screen, redesign, or visual design proposal | `ui-proposal` |
 | Plan or request with open decisions | `make-me-realize` |
 | Continue in a new session, tool, or machine | `handoff` |
 | "Catch me up", "qué pasó", "en qué vamos" | `catch-me-up` |
