@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ann-rev" content="r2">
+<meta name="ann-states" content="empty,dense">
+<title>Orders proposal</title>
+<style>
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #f6f6f4; color: #1b1b1b; }
+  header { height: 64px; padding: 0 24px; display: flex; align-items: center; background: #fff; border-bottom: 1px solid #ddd; }
+  .filters { margin: 16px 24px; display: flex; gap: 8px; }
+  .filters button { padding: 6px 12px; border: 1px solid #bbb; border-radius: 16px; background: #fff; }
+  ul { margin: 0 24px; padding: 0; list-style: none; background: #fff; border: 1px solid #ddd; }
+  li { padding: 12px 16px; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<header data-ann="header"><h1>Orders</h1></header>
+<div class="filters" data-ann="filters">
+  <button type="button">All</button><button type="button">Open</button><button type="button">Shipped</button>
+</div>
+<ul data-ann="list">
+  <li>#1042 Ceramic mug, 2 units, open</li>
+  <li>#1041 Linen apron, 1 unit, shipped</li>
+  <li>#1040 Oak cutting board, 1 unit, shipped</li>
+</ul>
+<script src="./annotate.js" defer></script>
+</body>
+</html>

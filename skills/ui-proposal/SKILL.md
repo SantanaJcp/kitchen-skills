@@ -31,7 +31,7 @@ Write `docs/design/<area>/proposal.html`: one self-contained HTML file that link
 - Every commentable region carries `data-ann="<id>"` with a stable, unique id.
 - The head carries `<meta name="ann-rev" content="r<n>">`; increment `<n>` on every revision the owner will see.
 - An in-place switcher (keys `1`/`2` or chips) flips variants and preserves scroll position. No scaled side-by-side boards: they distort density.
-- A spatial annotation helper (`annotate.js`) will ship next to `proposal.html` in a later kitchen release. Until it exists, the owner's notes cite `data-ann` ids by hand.
+- Copy the kitchen's [`annotate.js`](annotate.js) next to `proposal.html` and load it with `<script src="./annotate.js" defer></script>`. It adds the variant and state chips (states from `<meta name="ann-states" content="empty,one,dense,error">`), and lets the owner click a `data-ann` region or drag a box, type or dictate a note, and export notes as Markdown, JSON, and an `#ann=<base64url>` hash. It never records audio and writes nothing outside the browser.
 
 ## 3. Pre-critique before the owner looks
 
@@ -53,6 +53,8 @@ Present, in one short message:
 
 On each feedback round:
 
+- The owner pastes the exported Markdown and JSON into the thread. Write the JSON to `docs/design/<area>/notes/round-<n>.json` unchanged.
+- Render one PNG per note: headless Chromium `--screenshot --force-device-scale-factor=2 --window-size=<w>,<h>` (the note's `viewport`, so its `bbox` lands where the owner drew it) on `proposal.html?v=<v>&state=<state>#ann=<base64url>&focus=<id>`. Playback is read-only and shows a red `data-ann-error` banner on a malformed or stale payload; never use a PNG that shows it.
 - Reject notes made against a stale revision aloud (their `ann-rev` differs from the current one) and ask for them again on the current one.
 - Close every note ID in a **resolution table**: `done` (with an after-screenshot path), `rejected` (with the reason), or `question` (asked back to the owner). No round closes with an open ID.
 

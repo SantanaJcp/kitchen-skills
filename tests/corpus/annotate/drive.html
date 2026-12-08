@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="ann-rev" content="r9">
+<title>Annotate mode driver</title>
+<style>body { margin: 0; font: 15px/1.4 system-ui, sans-serif; } section { height: 200px; padding: 20px; }</style>
+</head>
+<body>
+<section data-ann="filters"><button id="go" type="button">Open</button></section>
+<section><p>No region here <em>at all</em></p></section>
+<pre id="result"></pre>
+<script src="./annotate.js" defer></script>
+<script>
+// Drives annotate mode with synthetic events once the page has loaded, then writes what happened into #result.
+addEventListener("load", () => {
+  const out = { pageClicks: 0, changes: [] };
+  document.getElementById("go").addEventListener("click", () => out.pageClicks++);
+  addEventListener("ann:change", (e) => out.changes.push(e.detail));
+  const bar = (label) => [...document.querySelectorAll(".ann-bar button")].find((b) => b.textContent === label);
+  const at = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const fire = (type, x, y, target = document.elementFromPoint(x, y)) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0, clientX: x, clientY: y }));
+  const gesture = (from, to = from) => {
+    fire("pointerdown", ...from);
+    if (to !== from) fire("pointermove", ...to);
+    fire("pointerup", ...to);
+    document.elementFromPoint(...to).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  const note = (text) => {
+    const area = document.querySelector(".ann-pop textarea");
+    out.focused = (out.focused || []).concat(document.activeElement === area);
+    area.value = text;
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  };
+  bar("Annotate").click();
+  gesture(at(document.getElementById("go")));
+  note("Más aire, por favor");
+  gesture(at(document.querySelector("em")));
+  note("css path");
+  gesture([100, 300], [300, 380]);
+  note("región");
+  gesture(at(document.getElementById("go")));
+  document.querySelector(".ann-pop textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  out.popoverAfterEscape = Boolean(document.querySelector(".ann-pop"));
+  bar("Annotating").click();
+  document.getElementById("go").click();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }));
+  out.variant = document.documentElement.dataset.annVariant;
+  out.search = location.search;
+  out.stored = JSON.parse(localStorage.getItem("ann::" + location.pathname + "::r9"));
+  document.getElementById("result").textContent = JSON.stringify(out);
+});
+</script>
+</body>
+</html>
