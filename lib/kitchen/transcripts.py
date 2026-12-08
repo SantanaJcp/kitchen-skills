@@ -1,4 +1,4 @@
-"""`kitchen retro`: my own prompts from Claude Code and Codex transcripts, for the retro skill to read.
+"""`kitchen retro`: my own prompts from Claude Code, Codex and Antigravity transcripts, for the retro skill to read.
 Principles: `encode-lessons` (find the repeated corrections), `truthful-state` (a count built on automated messages is fake).
 
 A retro counts interventions, so every message is classified by provenance first: who or what typed it.
@@ -9,10 +9,15 @@ Signals come from the transcript formats themselves, not from guessing at wordin
   Codex   session_meta originator/source/thread_source (exec, subagents, guardian reviews), user items
           without a client_id that carry the <heartbeat> envelope of a Codex automation, and messages a
           Claude agent sent into the thread through a T3 Code tool (found in that agent's own tool calls).
-A few envelopes have no structured marker (harness injections, T3 Code notices); those
-are matched by their fixed machine-written prefix.
+  Antigravity  USER_INPUT steps from USER_EXPLICIT, unwrapped from the <USER_REQUEST>/<user_request> envelope; a step
+          the compact log cut is read whole from transcript_full.jsonl, and one that cannot be is unknown.
+Agents that launch or message sessions are found in Claude and Antigravity tool calls alike.
+A few envelopes have no structured marker (harness injections, T3 Code notices, and the `[T3 Code: ...]` line
+T3 puts before a scheduled task's prompt or a message another agent sent); those are matched by their fixed
+machine-written prefix, and only where the transcript does not mark the turn as typed by a human.
 
-Sources: every Claude config dir in HOME (one per account: ~/.claude, ~/.claude-<name>), ~/.codex, and the lines of
+Sources: every Claude config dir in HOME (one per account: ~/.claude, ~/.claude-<name>), ~/.codex, every Antigravity
+brain dir (~/.gemini/antigravity*/brain and each T3 Code Antigravity profile's), and the lines of
 ~/.config/kitchen/retro-sources.txt: a local path, or `ssh <host> [user]`. A remote source runs `kitchen retro` on its
 own host, so it classifies where its transcripts live and only the prompts cross. A source that cannot be read is in
 the coverage line as unreachable or unknown, never left out.
@@ -48,6 +53,9 @@ T3_NOTICE = re.compile(r"^(?:Delegated tasks? \S.*? reached (?:a )?terminal stat
                        r"|Delegated task node:delegated-task:\S+ "
                        r"|Update on pull request #\d+ \(\S+\), which T3 Code is watching for you:"
                        r"|Note: the T3 server restarted, and this background work was cancelled)")
+# the line T3 Code puts before a prompt it sends for a scheduled task, or for an agent in another thread or session
+T3_SCHEDULED = re.compile(r"^\[T3 Code: scheduled task [^\]]+\]")
+T3_AGENT_MSG = re.compile(r"^\[T3 Code: (?:the agent in T3 thread [^\]]+|this message came through T3 Code's tools[^\]]*)\]")
 CODEX_REQUEST = re.compile(r"## My request(?: for Codex)?:\s*\n(.*)", re.S)
 SLASH_COMMAND = re.compile(r"^<command-(?:name|message)>")  # Claude Code's envelope for a slash command I typed
 COMMAND_NAME = re.compile(r"<command-name>([^<]*)</command-name>")
@@ -59,6 +67,17 @@ LAUNCH = re.compile(r"\bclaude\b[^\n|;&]*\s(?:-p|--print)\b|\bcodex\s+exec\b")
 T3_LAUNCH = re.compile(r'"name":\s*"mcp__t3[-_]code__(?:t3_thread_launch|create_threads|delegate_task|t3_thread_send)"')
 T3_TEXT_KEYS = ("message", "task", "prompt")
 CODEX_NOT_HUMAN_THREADS = {"subagent", "guardian_review", "security_scan"}
+# Antigravity: transcript.jsonl is the compact log (long fields cut in the middle, tool arguments JSON-encoded);
+# transcript_full.jsonl next to it has every step whole
+AG_TRANSCRIPT = ".system_generated/logs/transcript.jsonl"
+AG_ENVELOPE = re.compile(r"<USER_REQUEST>(.*)</USER_REQUEST>", re.S)
+AG_REQUEST = re.compile(r"<user_request>(.*)</user_request>", re.S)
+AG_WRAPPERS = re.compile(r"<(t3_code_instructions|runtime_info)>.*?</\1>", re.S)
+AG_CUT = re.compile(r"<truncated \d+ bytes>")
+AG_CUT_TEXT = "[prompt cut in transcript.jsonl and not in transcript_full.jsonl]"
+AG_T3_TOOL = re.compile(r"^mcp_t3[-_]code_(t3_thread_launch|create_threads|delegate_task|t3_thread_send|tool_call)$")
+AG_LAUNCH_LINE = re.compile(r"mcp_t3[-_]code_(?:tool_call|delegate_task|t3_thread_launch|create_threads|t3_thread_send)")
+T3_LAUNCH_TOOLS = {"t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send"}
 
 # Reasons a message is not counted as mine. Order is the order of the coverage line.
 REASONS = ("notification", "harness", "subagent", "automation", "agent-launched", "non-interactive", "replayed")
@@ -134,9 +153,10 @@ def launched(command: str, cwd: str | None) -> list[dict]:
     return out
 
 
-def agent_launches(since, claude_roots: list[Path]) -> list[dict]:
-    """`claude -p` / `codex exec` commands agents ran, in any account: the command, the directory it ran in, and when."""
-    launches = []
+def agent_launches(since, claude_roots: list[Path], antigravity_roots: list[Path] = ()) -> list[dict]:
+    """`claude -p` / `codex exec` commands agents ran, in any account, and the prompts they sent through T3 Code tools:
+    the command or text, the directory it ran in, and when."""
+    launches = [launch for root in antigravity_roots for launch in antigravity_launches(root, since)]
     for transcript in sorted(t for root in claude_roots for t in (root / "projects").glob("*/*.jsonl")):
         if transcript.stat().st_mtime < since.timestamp():
             continue
@@ -203,6 +223,185 @@ def t3_sent(text: str, ts, launches: list[dict]) -> bool:
                              and prefix_key(launch["command"]) == key for launch in launches)
 
 
+def antigravity_transcripts(root: Path) -> list[Path]:
+    """The compact log of each session in an Antigravity brain dir, or in the dir that holds `brain/`."""
+    return sorted([*root.glob(f"*/{AG_TRANSCRIPT}"), *root.glob(f"brain/*/{AG_TRANSCRIPT}")])
+
+
+def antigravity_session_id(transcript: Path) -> str:
+    return transcript.parents[2].name  # <brain>/<session-id>/.system_generated/logs/transcript.jsonl
+
+
+def antigravity_stale(transcript: Path, since) -> bool:
+    full = transcript.with_name("transcript_full.jsonl")
+    mtimes = [transcript.stat().st_mtime] + ([full.stat().st_mtime] if full.is_file() else [])
+    return max(mtimes) < since.timestamp()
+
+
+class AntigravityFull:
+    """transcript_full.jsonl, read only when a compact step was cut, keyed by step_index (else by line number)."""
+
+    def __init__(self, transcript: Path):
+        self.path = transcript.with_name("transcript_full.jsonl")
+        self.steps: dict | None = None
+
+    def step(self, key) -> dict | None:
+        if self.steps is None:
+            self.steps = {}
+            try:
+                with self.path.open(encoding="utf-8", errors="replace") as handle:
+                    for number, line in enumerate(handle):
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(event, dict):
+                            self.steps[event.get("step_index", number)] = event
+            except OSError:
+                pass  # no full copy: the caller marks what it cannot recover as unknown
+        return self.steps.get(key)
+
+    def field(self, event: dict, number: int, name: str):
+        """The whole value of a field the compact log cut, or None when the full log does not have it whole."""
+        full = self.step(event.get("step_index", number))
+        if full is None or name in (full.get("truncated_fields") or []) or name not in full:
+            return None
+        return full[name]
+
+
+def antigravity_request(content: str, cut: bool) -> str | None:
+    """The prompt inside Antigravity's envelope: <user_request> when T3 Code wrapped it with its instructions, else the
+    whole <USER_REQUEST>. None when the compact log cut the envelope, so the prompt cannot be told from harness text."""
+    envelope = AG_ENVELOPE.search(content)
+    body = AG_WRAPPERS.sub("", envelope.group(1) if envelope else content)
+    request = AG_REQUEST.search(body)
+    if request:
+        return request.group(1).strip()
+    if cut and re.search(r"</?(?:user_request|t3_code_instructions|runtime_info)>", body):
+        return None  # a wrapper lost one of its tags in the cut
+    return body.strip()
+
+
+def antigravity_prompts(root: Path, since, launches: list[dict]) -> list[dict]:
+    prompts = []
+    for transcript in antigravity_transcripts(root):
+        if antigravity_stale(transcript, since):
+            continue
+        session, full = antigravity_session_id(transcript), AntigravityFull(transcript)
+        with transcript.open(encoding="utf-8", errors="replace") as handle:
+            for number, line in enumerate(handle):
+                if '"USER_INPUT"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict) or event.get("type") != "USER_INPUT" or event.get("source") != "USER_EXPLICIT":
+                    continue
+                ts = parse_ts(event.get("created_at") or "")
+                if ts is None or ts < since:
+                    continue
+                content = event.get("content")
+                cut = "content" in (event.get("truncated_fields") or [])
+                if cut:
+                    whole = full.field(event, number, "content")
+                    if isinstance(whole, str):
+                        content, cut = whole, False
+                if not isinstance(content, str):
+                    continue
+                text = antigravity_request(content, cut)
+                if text is None:
+                    text, reason = AG_CUT_TEXT, UNKNOWN
+                elif not text:
+                    continue
+                else:
+                    reason = antigravity_reason(text, ts, launches)
+                    if reason is None and cut and AG_CUT.search(text):
+                        reason = UNKNOWN  # only part of the prompt survived: never counted as mine
+                prompts.append({"ts": ts.isoformat(timespec="seconds"), "tool": "antigravity", "project": None,
+                                "session": session, "text": scrub(text), "excluded": reason})
+    return prompts
+
+
+def antigravity_reason(text: str, ts, launches: list[dict]) -> str | None:
+    """Antigravity records no origin for a turn, so the machine-written prefixes and the agents' own calls decide."""
+    if T3_NOTICE.match(text):
+        return "notification"
+    if T3_SCHEDULED.match(text):
+        return "automation"
+    if T3_AGENT_MSG.match(text):
+        return "agent-launched"
+    if text.startswith(HARNESS):
+        return "harness"
+    if DELEGATED.match(text):
+        return "subagent"
+    if t3_sent(text, ts, launches):
+        return "agent-launched"
+    return None
+
+
+def antigravity_args(args, compact: bool):
+    """Tool arguments as the agent sent them: the compact log JSON-encodes each value, the full log does not."""
+    if not isinstance(args, dict):
+        return {}
+    if not compact:
+        return args
+    decoded = {}
+    for key, value in args.items():
+        try:
+            decoded[key] = json.loads(value) if isinstance(value, str) else value
+        except json.JSONDecodeError:
+            decoded[key] = value
+    return decoded
+
+
+def antigravity_launches(root: Path, since) -> list[dict]:
+    """What an Antigravity agent launched: T3 Code launch tools (direct, or through mcp_t3-code_tool_call) and
+    `claude -p` / `codex exec` in run_command."""
+    launches = []
+    for transcript in antigravity_transcripts(root):
+        if antigravity_stale(transcript, since):
+            continue
+        full = AntigravityFull(transcript)
+        with transcript.open(encoding="utf-8", errors="replace") as handle:
+            for number, line in enumerate(handle):
+                if '"tool_calls"' not in line or not (AG_LAUNCH_LINE.search(line) or LAUNCH.search(line)):
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                calls, compact = event.get("tool_calls"), True
+                if "tool_calls" in (event.get("truncated_fields") or []):
+                    whole = full.field(event, number, "tool_calls")
+                    if isinstance(whole, list):
+                        calls, compact = whole, False
+                ts = parse_ts(event.get("created_at") or "")
+                for call in calls if isinstance(calls, list) else []:
+                    if not isinstance(call, dict):
+                        continue
+                    name, args = str(call.get("name", "")), antigravity_args(call.get("args"), compact)
+                    tool = AG_T3_TOOL.match(name)
+                    if tool and tool.group(1) == "tool_call":
+                        inner = args.get("arguments")
+                        if isinstance(inner, str):
+                            try:
+                                inner = json.loads(inner)
+                            except json.JSONDecodeError:
+                                inner = None
+                        args = inner if args.get("name") in T3_LAUNCH_TOOLS else None
+                    if tool:
+                        # like Claude's T3 launches: T3 picks the new thread's directory, so only text and time match
+                        launches += [{"command": " ".join(text.split()), "dir": None, "ts": ts, "any_dir": True} for text in t3_texts(args)]
+                    elif name == "run_command":
+                        command = str(args.get("CommandLine", ""))
+                        if LAUNCH.search(command):
+                            launches += [{**found, "ts": ts} for found in launched(command, args.get("Cwd"))]
+    return launches
+
+
 def claude_prompts(root: Path, since, launches: list[dict]) -> list[dict]:
     prompts = []
     for transcript in sorted((root / "projects").glob("*/*.jsonl")):  # main sessions only; subagent transcripts live deeper
@@ -243,6 +442,10 @@ def claude_prompts(root: Path, since, launches: list[dict]) -> list[dict]:
                     continue
                 if origin.get("kind", "human") != "human" or event.get("promptSource") == "system" or (T3_NOTICE.match(text) and not marked_human):
                     reason = "notification"
+                elif T3_SCHEDULED.match(text) and not marked_human:
+                    reason = "automation"
+                elif T3_AGENT_MSG.match(text) and not marked_human:
+                    reason = "agent-launched"
                 elif text.startswith(HARNESS):
                     reason = "harness"
                 elif DELEGATED.match(text):
@@ -309,6 +512,10 @@ def codex_prompts(root: Path, since, launches: list[dict]) -> list[dict]:
                         reason = session_reason
                     elif "client_id" not in item and HEARTBEAT.match(text):
                         reason = "automation"  # a Codex heartbeat automation posting into this thread
+                    elif "client_id" not in item and T3_SCHEDULED.match(text):
+                        reason = "automation"  # a T3 Code scheduled task
+                    elif "client_id" not in item and T3_AGENT_MSG.match(text):
+                        reason = "agent-launched"  # an agent elsewhere sent it through T3 Code
                     elif DELEGATED.match(text):
                         reason = "subagent"
                     elif "client_id" not in item and T3_NOTICE.match(text):
@@ -332,24 +539,34 @@ def label(kind: str, path: Path) -> str:
 
 
 def kind_of(path: Path) -> str | None:
-    """claude for a Claude config dir (it has projects/), codex for a Codex home (it has sessions/)."""
+    """claude for a Claude config dir (it has projects/), codex for a Codex home (it has sessions/), antigravity for
+    an Antigravity brain dir (or the dir that holds it): session dirs with a .system_generated transcript."""
     if (path / "projects").is_dir():
         return "claude"
     if (path / "sessions").is_dir() or (path / "archived_sessions").is_dir():
         return "codex"
+    if path.is_dir() and ((path.name == "brain" and path.parent.name.startswith("antigravity"))
+                          or (path.name.startswith("antigravity") and (path / "brain").is_dir()) or antigravity_transcripts(path)):
+        return "antigravity"
     return None
 
 
+def antigravity_brains() -> list[Path]:
+    """The standalone CLI's and the IDE's brain dirs, and each T3 Code Antigravity profile's."""
+    found = [*home().glob(".gemini/antigravity*/brain"), *home().glob(".t3/userdata/providers/antigravity/*/antigravity-acp/brain")]
+    return sorted(path for path in found if path.is_dir())
+
+
 def sources(home_only: bool) -> list[dict]:
-    """Where my sessions live: this HOME's Claude and Codex dirs, then each line of retro-sources.txt, in order.
+    """Where my sessions live: this HOME's Claude, Codex and Antigravity dirs, then each line of retro-sources.txt, in order.
     A listed line that names nothing readable stays in the list with its state, so the gap shows."""
     found = [{"kind": "claude", "path": p} for p in sorted(home().glob(".claude*")) if p.is_dir() and kind_of(p) == "claude"]
     if (home() / ".codex").is_dir():
         found.append({"kind": "codex", "path": home() / ".codex"})
+    found += [{"kind": "antigravity", "path": p} for p in antigravity_brains()]
     listing = config_dir() / "retro-sources.txt"
-    if home_only or not listing.is_file():
-        return found
-    for line in listing.read_text(encoding="utf-8").splitlines():
+    lines = [] if home_only or not listing.is_file() else listing.read_text(encoding="utf-8").splitlines()
+    for line in lines:  # then dedupe: a symlinked dir or a listed home dir is read once
         words = line.split()
         if not words or words[0].startswith("#"):
             continue
@@ -366,8 +583,10 @@ def sources(home_only: bool) -> list[dict]:
             found.append({"kind": "invalid", "label": label("path", path), "state": f"unknown ({error.strerror or error})"})
             continue
         if kind is None:
-            found.append({"kind": "invalid", "label": label("path", path), "state": "unknown (no Claude projects/ or Codex sessions/ there)"})
+            found.append({"kind": "invalid", "label": label("path", path), "state": "unknown (no Claude projects/, Codex sessions/ or Antigravity brain/ there)"})
         else:
+            if kind == "antigravity" and path.name != "brain" and (path / "brain").is_dir():
+                path = path / "brain"  # the same dir discovery finds, so it is read once
             found.append({"kind": kind, "path": path})
     unique, seen = [], set()
     for source in found:
@@ -426,8 +645,9 @@ def collect(window: str, tool: str, pattern: str | None, include_automated: bool
     since = parse_since(window)
     found, states = [], []
     listed = sources(home_only)
-    launches = agent_launches(since, [s["path"] for s in listed if s["kind"] == "claude"])
-    readers = {"claude": claude_prompts, "codex": codex_prompts}
+    launches = agent_launches(since, [s["path"] for s in listed if s["kind"] == "claude"],
+                              [s["path"] for s in listed if s["kind"] == "antigravity"])
+    readers = {"claude": claude_prompts, "codex": codex_prompts, "antigravity": antigravity_prompts}
     for source in listed:
         if source["kind"] in readers and tool in ("all", source["kind"]):
             name = label(source["kind"], source["path"])
@@ -467,10 +687,11 @@ def coverage_line(coverage: dict) -> str:
 
 def render(prompts: list[dict], full: bool, coverage: dict) -> str:
     lines = []
+    width = max((len(p["tool"]) for p in prompts), default=6)  # "antigravity" only widens the column when it shows
     for p in prompts:
         text = p["text"] if full else p["text"].replace("\n", " ⏎ ")[:300]
         project = Path(p["project"]).name if p["project"] else "?"
         tag = f"[{p['excluded']}] " if p.get("excluded") else ""
-        lines.append(f"{p['ts'][:16]}  {p['tool']:<6} {project:<24} {tag}{text}")
+        lines.append(f"{p['ts'][:16]}  {p['tool']:<{width}} {project:<24} {tag}{text}")
     lines.append(coverage_line(coverage))
     return "\n".join(lines)

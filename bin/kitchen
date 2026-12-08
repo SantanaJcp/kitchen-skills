@@ -38,7 +38,7 @@ EXAMPLES = """examples:
   kitchen check               lint skills, scan for private data and secrets, run every test
   kitchen init ../some-repo   print the instructions your agent follows to set a repo up
   kitchen guards .            put the kitchen's guard in this repo only
-  kitchen retro --since 7d    extract your prompts from Claude Code and Codex transcripts
+  kitchen retro --since 7d    extract your prompts from Claude Code, Codex and Antigravity transcripts
 
 run `kitchen <command> --help` for a command's options."""
 
@@ -396,16 +396,16 @@ def main() -> int:
     guards_cmd.add_argument("--check", action="store_true", help="write nothing; fail while the repo's guards differ from this kitchen's")
     guards_cmd.set_defaults(func=cmd_guards)
 
-    retro = sub.add_parser("retro", help="my prompts from Claude Code and Codex transcripts, in every account and listed source")
+    retro = sub.add_parser("retro", help="my prompts from Claude Code, Codex and Antigravity transcripts, in every account and listed source")
     retro.add_argument("--since", default="7d")
-    retro.add_argument("--tool", choices=("all", "claude", "codex"), default="all")
+    retro.add_argument("--tool", choices=("all", "claude", "codex", "antigravity"), default="all")
     retro.add_argument("--match", help="only prompts matching this regex (case-insensitive)")
     retro.add_argument("--full", action="store_true", help="do not truncate prompts")
     retro.add_argument("--include-automated", action="store_true",
                        help="also show messages excluded by provenance (automations, notifications, subagents, agent-launched runs), tagged with the reason")
     retro.add_argument("--json", action="store_true")
     retro.add_argument("--home-only", action="store_true",
-                       help="read only this HOME's Claude and Codex dirs, not retro-sources.txt (what a remote source runs)")
+                       help="read only this HOME's Claude, Codex and Antigravity dirs, not retro-sources.txt (what a remote source runs)")
     retro.set_defaults(func=cmd_retro)
 
     args = parser.parse_args()

@@ -1,4 +1,4 @@
-"""Tests for `kitchen retro` (Claude Code and Codex transcript extraction, provenance, and remote sources)."""
+"""Tests for `kitchen retro` (Claude Code, Codex and Antigravity transcript extraction, provenance, and remote sources)."""
 import json
 import os
 import unittest
@@ -8,7 +8,8 @@ from tests.test_kitchen import KitchenFixture
 
 
 class RetroTests(KitchenFixture):
-    """Fixtures follow the real transcript formats: Claude Code project JSONL and Codex rollout JSONL."""
+    """Fixtures follow the real transcript formats: Claude Code project JSONL, Codex rollout JSONL, and Antigravity
+    brain logs (compact transcript.jsonl, whose cut fields and JSON-encoded tool arguments are whole in transcript_full.jsonl)."""
 
     def setUp(self):
         super().setUp()
@@ -43,6 +44,28 @@ class RetroTests(KitchenFixture):
                 item["client_id"] = f"c-{len(lines)}"
             lines.append({"timestamp": "2099-01-01T10:00:00Z", "type": "event_msg", "payload": {"type": "item_completed", "thread_id": name, "item": item}})
         (folder / f"rollout-{name}.jsonl").write_text("".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines))
+
+    T3_INSTRUCTIONS = "<t3_code_instructions>\n## T3 Code interaction mode: Default\nPrefer making reasonable assumptions.\n</t3_code_instructions>"
+
+    def ag_envelope(self, request, wrapped=True):
+        """The USER_INPUT content Antigravity records: T3 Code wraps a typed prompt with its instructions."""
+        inner = f"{self.T3_INSTRUCTIONS}\n\n<user_request>\n{request}\n</user_request>\n<runtime_info>T3 Code.</runtime_info>" if wrapped else request
+        return f"<USER_REQUEST>\n{inner}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: now.\n</ADDITIONAL_METADATA>"
+
+    def ag_input(self, step, content, ts="2099-01-01T10:00:00Z", **extra):
+        return {"step_index": step, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": ts,
+                "content": content, **extra}
+
+    def write_antigravity(self, brain, session, steps, full=None):
+        logs = brain / session / ".system_generated" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in steps))
+        if full is not None:
+            (logs / "transcript_full.jsonl").write_text("".join(json.dumps(e) + "\n" for e in full))
+
+    def compact_args(self, args):
+        """transcript.jsonl stores each tool argument JSON-encoded (measured with Antigravity in T3 Code)."""
+        return {key: json.dumps(value, separators=(",", ":")) for key, value in args.items()}
 
     def retro(self, *args):
         return self.kitchen("retro", "--since", "1d", "--json", *args, cwd=self.home)
@@ -175,6 +198,115 @@ class RetroTests(KitchenFixture):
         home_only = self.kitchen("retro", "--since", "1d", "--home-only", cwd=self.home,
                                  env_extra={"KITCHEN_SSH": str(self.fakebin / "fake-ssh")})
         self.assertNotIn("far-host", home_only.stdout)
+
+    def test_t3_scheduled_and_agent_sent_prefixes_in_claude_and_codex(self):
+        sdk = {"entrypoint": "sdk-ts", "origin": None, "promptSource": "sdk"}
+        scheduled = '[T3 Code: scheduled task "daily audit" sent this prompt, not the user typing in this chat.]\nRun the audit.'
+        agent = '[T3 Code: the agent in T3 thread "lead" sent this message, not the user.]\nAct as the reviewer.'
+        tools = "[T3 Code: this message came through T3 Code's tools from another session.]\nCheck PR 9."
+        quoted = '[T3 Code: scheduled task "daily audit" sent this prompt, not the user typing in this chat.] por qué corrió dos veces?'
+        self.write_claude([
+            self.claude_event(scheduled, **sdk),
+            self.claude_event(agent, **sdk, ts="2099-01-01T10:01:00Z"),
+            self.claude_event(tools, **sdk, ts="2099-01-01T10:02:00Z"),
+            self.claude_event(quoted, ts="2099-01-01T10:03:00Z"),  # origin kind human: the owner pasted it
+            self.claude_event(agent + " typed", **{**sdk, "promptSource": "typed"}, ts="2099-01-01T10:04:00Z"),
+        ])
+        result = self.kitchen("retro", "--since", "1d", "--tool", "claude", cwd=self.home)
+        self.assertEqual(self.texts("--tool", "claude"), [quoted, agent + " typed"])
+        self.assertIn("2 prompts included · 3 excluded (automation 1, agent-launched 2)", result.stdout.splitlines()[-1])
+
+        self.write_codex("thread", "vscode", [(scheduled, False), (agent, False), (tools, False), quoted, agent])
+        prompts = json.loads(self.retro("--tool", "codex", "--include-automated").stdout)
+        self.assertEqual([(p["text"], p["excluded"]) for p in prompts],
+                         [(scheduled, "automation"), (agent, "agent-launched"), (tools, "agent-launched"), (quoted, None), (agent, None)])
+
+    def test_antigravity_sources_tool_filter_provenance_and_redaction(self):
+        cli = self.home / ".gemini" / "antigravity-cli" / "brain"
+        acp = self.home / ".t3" / "userdata" / "providers" / "antigravity" / "f00d" / "antigravity-acp" / "brain"
+        self.write_antigravity(cli, "cli-1", [
+            self.ag_input(0, self.ag_envelope("Reply with just: ok", wrapped=False)),
+            {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T10:00:01Z", "tool_calls": []},
+            self.ag_input(2, self.ag_envelope("old prompt", wrapped=False), ts="2000-01-01T00:00:00Z"),
+        ])
+        self.write_antigravity(acp, "acp-1", [
+            self.ag_input(0, self.ag_envelope("no, eso está mal otra vez y usa token=abc123"), ts="2099-01-01T10:01:00Z"),
+            self.ag_input(1, self.ag_envelope('[T3 Code: scheduled task "audit" sent this prompt, not the user typing in this chat.]\nGo')),
+            self.ag_input(2, self.ag_envelope('[T3 Code: the agent in T3 thread "lead" sent this message, not the user.]\nHi')),
+            self.ag_input(3, self.ag_envelope("Update on pull request #7 (https://github.com/o/r/pull/7), which T3 Code is watching for you:\n- ok", wrapped=False)),
+            self.ag_input(4, self.ag_envelope("Act as the research sub-agent for this task. Look")),
+            self.ag_input(5, self.ag_envelope("<system-reminder>context</system-reminder>")),
+            {"step_index": 6, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "created_at": "2099-01-01T10:02:00Z", "content": "USER_INPUT echo"},
+        ])
+        elsewhere = self.home / "old-host" / "antigravity"
+        self.write_antigravity(elsewhere / "brain", "old-1", [self.ag_input(0, self.ag_envelope("desde la copia"), ts="2099-01-01T10:03:00Z")])
+        (self.home / "config").mkdir(exist_ok=True)
+        (self.home / "config" / "retro-sources.txt").write_text(f"{elsewhere}\n{cli}\n")
+        self.write_claude([self.claude_event("aquí en claude", ts="2099-01-01T09:00:00Z")])
+
+        mine = ["Reply with just: ok", "no, eso está mal otra vez y usa [REDACTED]", "desde la copia"]
+        self.assertEqual(self.texts("--tool", "antigravity"), mine)
+        self.assertEqual(self.texts(), ["aquí en claude", *mine])
+        self.assertEqual(self.texts("--tool", "codex"), [])
+        result = self.kitchen("retro", "--since", "1d", "--tool", "antigravity", cwd=self.home)
+        last = result.stdout.splitlines()[-1]
+        self.assertIn("3 prompts included · 5 excluded (notification 1, harness 1, subagent 1, automation 1, agent-launched 1)", last)
+        self.assertIn("antigravity ~/.gemini/antigravity-cli/brain ok", last)
+        self.assertIn("antigravity ~/.t3/userdata/providers/antigravity/f00d/antigravity-acp/brain ok", last)
+        self.assertIn("antigravity ~/old-host/antigravity/brain ok", last)
+        self.assertEqual(last.count("antigravity-cli"), 1)  # listed again in retro-sources.txt, read once
+        self.assertIn("2099-01-01T10:00  antigravity ?", result.stdout)
+        self.assertNotIn("t3_code_instructions", result.stdout)
+
+    def test_antigravity_cut_prompt_comes_whole_from_the_full_log_or_is_unknown(self):
+        brain = self.home / ".gemini" / "antigravity-cli" / "brain"
+        prompt = "Mira, te voy a describir mi flujo ideal: " + "paso. " * 40 + "y al final me dices qué opinas"
+        whole = self.ag_envelope(prompt)
+        cut = whole[:60] + "\n<truncated 900 bytes>\n" + whole[-120:]  # the compact log keeps the head and the tail
+        self.assertNotIn("<user_request>", cut)
+        steps = [self.ag_input(4, cut, truncated_fields=["content"])]
+        # the full log is matched by step_index, not by line: an extra first line shifts every line number
+        full = [{"step_index": 0, "type": "CHECKPOINT"}, self.ag_input(4, whole)]
+        self.write_antigravity(brain, "s-full", steps, full=full)
+        self.assertEqual(self.texts("--tool", "antigravity", "--full"), [prompt])
+
+        self.write_antigravity(brain, "s-lost", [
+            self.ag_input(0, cut, truncated_fields=["content"], ts="2099-01-01T10:01:00Z"),
+            self.ag_input(1, self.ag_envelope("dale con " + "x" * 30 + "\n<truncated 50 bytes>\n y sigue"), truncated_fields=["content"],
+                          ts="2099-01-01T10:02:00Z"),
+            self.ag_input(2, self.ag_envelope("intacto").replace("Prefer making", "Prefer\n<truncated 9 bytes>\nmaking"),
+                          truncated_fields=["content"], ts="2099-01-01T10:03:00Z"),
+        ])
+        result = self.kitchen("retro", "--since", "1d", "--tool", "antigravity", "--include-automated", "--json", "--full", cwd=self.home)
+        prompts = [p for p in json.loads(result.stdout) if p["session"] == "s-lost"]
+        self.assertEqual([p["excluded"] for p in prompts], ["unknown", "unknown", None])
+        self.assertEqual(prompts[0]["text"], "[prompt cut in transcript.jsonl and not in transcript_full.jsonl]")
+        self.assertEqual(prompts[2]["text"], "intacto")  # the cut fell in T3's instructions: the prompt is whole
+        self.assertNotIn("T3 Code interaction mode", result.stdout)
+        self.assertIn("2 prompts included · 0 excluded (none) · 2 unknown provenance", result.stderr)
+
+    def test_antigravity_orchestrator_launches_mark_the_messages_it_sent(self):
+        brief = "Review PR 9 for the retro filter and report findings only."
+        task = "Goal: implement the retro filter in your worktree and commit."
+        probe = "Without using any tools, answer in one line: which language do you reply in?"
+        brain = self.home / ".t3" / "userdata" / "providers" / "antigravity" / "beef" / "antigravity-acp" / "brain"
+        send = {"name": "mcp_t3-code_tool_call", "args": self.compact_args(
+            {"name": "t3_thread_send", "arguments": {"threadId": "thread", "message": brief}, "toolSummary": "Send"})}
+        bash = {"name": "run_command", "args": self.compact_args({"CommandLine": f"cd /tmp && claude -p '{probe}'", "toolSummary": "Probe"})}
+        delegate = {"name": "mcp_t3-code_delegate_task", "args": {"task": task, "mode": "async", "title": "Worker"}}
+        self.write_antigravity(brain, "lead", [
+            {"step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:50Z", "tool_calls": [send, bash]},
+            {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:55Z",
+             "tool_calls": [{"name": "mcp_t3-code_delegate_task", "args": {"task": '"Goal: impl\n<truncated 9 bytes>'}}],
+             "truncated_fields": ["tool_calls"]},
+        ], full=[{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:55Z", "tool_calls": [delegate]}])
+        self.write_codex("thread", "vscode", [(brief, False), "y esto lo escribí yo"])
+        sdk = {"entrypoint": "sdk-ts", "origin": None, "promptSource": "sdk"}
+        self.write_claude([self.claude_event(task, **sdk, cwd="/wt/x")], session="worker", folder="-wt-x")
+        self.write_claude([self.claude_event(probe, **sdk, cwd="/tmp")], session="probe", folder="-tmp")
+        self.assertEqual(self.texts(), ["y esto lo escribí yo"])
+        result = self.kitchen("retro", "--since", "1d", cwd=self.home)
+        self.assertIn("1 prompts included · 3 excluded (agent-launched 3)", result.stdout.splitlines()[-1])
 
 
 if __name__ == "__main__":
