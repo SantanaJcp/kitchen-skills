@@ -51,6 +51,27 @@ def find_chromium():
     return None
 
 
+def linux_userns_restricted() -> bool:
+    try:
+        return Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").read_text(encoding="utf-8").strip() == "1"
+    except OSError:
+        return False
+
+
+def browser_args(chromium: str, work: Path, mode: str, url: str, *, platform: str = sys.platform,
+                 env=None, userns_restricted=None) -> list[str]:
+    env = os.environ if env is None else env
+    restricted = linux_userns_restricted() if userns_restricted is None else userns_restricted
+    output = ["--dump-dom"] if mode == "dump" else [f"--screenshot={work / 'shot.png'}", "--force-device-scale-factor=2"]
+    sandbox = ["--no-sandbox", "--disable-dev-shm-usage"] if platform == "linux" and (env.get("CI") or restricted) else []
+    return [chromium, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+            *sandbox, f"--user-data-dir={work / 'profile'}", "--window-size=1280,800", *output, url]
+
+
+def clip_stderr(stderr: str) -> str:
+    return stderr if len(stderr) <= 2000 else stderr[:1000] + "\n...\n" + stderr[-1000:]
+
+
 def decode_png_rows(data: bytes, max_rows: int) -> tuple[int, int, int, list[bytearray]]:
     """Decode the first max_rows scanlines of an 8-bit non-interlaced RGB/RGBA PNG using stdlib only."""
     if not data.startswith(PNG_SIGNATURE):
@@ -190,6 +211,18 @@ class Static(unittest.TestCase):
         self.assertIsNotNone(started[0].poll(), "already-started subprocess must be terminated and reaped")
         self.assertFalse(FailingBatch.tmp.exists(), "throwaway directory must be deleted on setup failure")
 
+    def test_linux_ci_or_apparmor_userns_adds_no_sandbox(self):
+        work = Path("/tmp/fake")
+        ci_args = browser_args("chromium", work, "dump", "http://127.0.0.1/", platform="linux", env={"CI": "true"}, userns_restricted=False)
+        self.assertIn("--no-sandbox", ci_args)
+        self.assertIn("--disable-dev-shm-usage", ci_args)
+        apparmor_args = browser_args("chromium", work, "dump", "http://127.0.0.1/", platform="linux", env={}, userns_restricted=True)
+        self.assertIn("--no-sandbox", apparmor_args)
+        local_args = browser_args("chromium", work, "dump", "http://127.0.0.1/", platform="linux", env={}, userns_restricted=False)
+        self.assertNotIn("--no-sandbox", local_args)
+        mac_args = browser_args("chromium", work, "dump", "http://127.0.0.1/", platform="darwin", env={"CI": "true"}, userns_restricted=True)
+        self.assertNotIn("--no-sandbox", mac_args)
+
 
 class Playback(unittest.TestCase):
     """One parallel batch of headless Chromium runs; each test reads its own result."""
@@ -254,9 +287,7 @@ class Playback(unittest.TestCase):
     def launch(cls, chromium, name, mode, url):
         work = cls.tmp / name
         work.mkdir()
-        output = ["--dump-dom"] if mode == "dump" else [f"--screenshot={work / 'shot.png'}", "--force-device-scale-factor=2"]
-        args = [chromium, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                f"--user-data-dir={work / 'profile'}", "--window-size=1280,800", *output, url]
+        args = browser_args(chromium, work, mode, url)
         env = {**os.environ, "HOME": str(work)}
         return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
 
@@ -276,8 +307,8 @@ class Playback(unittest.TestCase):
 
     def dom(self, name, results=None) -> Elements:
         (stdout, stderr), code = (results or self.results)[name]
-        self.assertEqual(code, 0, stderr[-2000:])
-        self.assertIn("</html>", stdout, stderr[-2000:])
+        self.assertEqual(code, 0, clip_stderr(stderr))
+        self.assertIn("</html>", stdout, clip_stderr(stderr))
         return parse(stdout)
 
     def boxes(self, page: Elements) -> dict:
@@ -407,7 +438,7 @@ class Playback(unittest.TestCase):
 
     def test_screenshot_is_a_2x_png_with_focus_overlay(self):
         (_, stderr), code = self.results["png"]
-        self.assertEqual(code, 0, stderr[-2000:])
+        self.assertEqual(code, 0, clip_stderr(stderr))
         data = (self.tmp / "png" / "shot.png").read_bytes()
         width, height, bpp, rows = decode_png_rows(data, max_rows=260)
         self.assertEqual((width, height), (2560, 1600), "--force-device-scale-factor=2 doubles the 1280x800 window")
