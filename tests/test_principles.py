@@ -158,7 +158,8 @@ class Principles(unittest.TestCase):
         self.assertRegex(text, r"never `/tmp`", "never /tmp")
         self.assertRegex(text, r"(?s)strictly sequential.*`2x`.*noise floor.*tie", "sequential runs and a 2x noise floor tie rule")
         self.assertRegex(text, r"`unknown` or `incomplete`", "failed runs are unknown or incomplete")
-        self.assertRegex(text, r"(?s)end without a measured winner.*tie or `incomplete`", "ties and incomplete runs can end without a winner")
+        self.assertRegex(text, r"(?s)leading candidates sit within `2x` the noise floor of each other.*end without a measured winner.*tie or `incomplete`",
+                         "ties against baseline or among leaders and incomplete runs can end without a winner")
         self.assertRegex(text, r"(?s)\*\*1 base winner\*\*.*at most \*\*1 surgical graft\*\*.*re-run the full harness", "1 base plus at most 1 re-measured graft")
         self.assertRegex(text, r"(?s)must exit 0.*no match.*git worktree list.*docker ps -a --filter label=arena=<run-id>.*docker volume ls --filter label=arena=<run-id>",
                          "cleanup proof requires exit 0 and empty run-id-scoped listings")

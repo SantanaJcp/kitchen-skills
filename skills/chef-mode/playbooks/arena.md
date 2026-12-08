@@ -39,7 +39,7 @@ One table: candidate, each metric with exact numbers, correctness result. A fail
 
 ## 6. Select
 
-- If no candidate beats baseline by at least `2x` the noise floor, or key runs are `incomplete` or `unknown`, end without a measured winner: report a tie or `incomplete` aloud (for a tie, choose on simplicity or stop; never force a win).
+- If no candidate beats baseline by at least `2x` the noise floor, the leading candidates sit within `2x` the noise floor of each other, or key runs are `incomplete` or `unknown`, end without a measured winner: report a tie or `incomplete` aloud (for a tie, choose on simplicity or stop; never force a win).
 - Otherwise pick **1 base winner** plus at most **1 surgical graft** from another candidate. With a graft, re-run the full harness and the benchmark on the grafted code before declaring victory; pre-graft numbers no longer count.
 
 ## 7. Clean up and prove it (`isolate`)
