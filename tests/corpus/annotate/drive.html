@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="ann-rev" content="r9">
+<title>Annotate mode driver</title>
+<style>
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; min-width: 2200px; min-height: 2400px; }
+  section { box-sizing: border-box; width: 1280px; height: 240px; padding: 20px; }
+  #pinned { position: fixed; top: 0; left: 900px; width: 200px; height: 40px; background: #eee; }
+</style>
+</head>
+<body>
+<section data-ann="filters"><button id="go" type="button">Open</button></section>
+<section><p>No region here <em>at all</em></p></section>
+<section><x-tag.dot>dot tag</x-tag.dot></section>
+<div id="pinned" data-ann="pinned">Pinned</div>
+<pre id="result"></pre>
+<script src="./annotate.js" defer></script>
+<script>
+// Drives annotate mode or reports playback geometry once the page has loaded, writing JSON into #result.
+addEventListener("load", () => {
+  const rectObj = (r) => ({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+  if (new URLSearchParams(location.hash.slice(1)).has("ann")) {
+    const boxes = {};
+    document.querySelectorAll("[data-ann-box]").forEach((b) => {
+      boxes[b.dataset.annBox] = { focus: b.getAttribute("data-ann-focus"), text: b.textContent, rect: rectObj(b.getBoundingClientRect()) };
+    });
+    const out = {
+      playback: true,
+      scrollX: Math.round(scrollX),
+      scrollY: Math.round(scrollY),
+      variant: document.documentElement.dataset.annVariant,
+      state: document.documentElement.dataset.annState,
+      errors: [...document.querySelectorAll("[data-ann-error]")].map((e) => e.textContent),
+      boxes,
+      pinnedRect: rectObj(document.getElementById("pinned").getBoundingClientRect()),
+    };
+    document.getElementById("result").textContent = JSON.stringify(out);
+    return;
+  }
+  const out = { pageClicks: 0, changes: [] };
+  document.getElementById("go").addEventListener("click", () => out.pageClicks++);
+  addEventListener("ann:change", (e) => out.changes.push(e.detail));
+  const bar = (label) => [...document.querySelectorAll(".ann-bar button")].find((b) => b.textContent === label);
+  const at = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const fire = (type, x, y, target = document.elementFromPoint(x, y), pointerId = 1) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0, pointerId, clientX: x, clientY: y }));
+  const gesture = (from, to = from, pointerId = 1) => {
+    fire("pointerdown", ...from, undefined, pointerId);
+    if (to !== from) fire("pointermove", ...to, undefined, pointerId);
+    fire("pointerup", ...to, undefined, pointerId);
+    document.elementFromPoint(...to).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  const note = (text) => {
+    const area = document.querySelector(".ann-pop textarea");
+    out.focused = (out.focused || []).concat(document.activeElement === area);
+    area.value = text;
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  };
+  out.exportDisabledWhenEmpty = bar("Export").disabled;
+  bar("Annotate").click();
+  gesture(at(document.getElementById("go")));
+  note("Más aire, por favor");
+  gesture(at(document.querySelector("em")));
+  note("css path");
+  gesture([100, 300], [300, 380]);
+  note("región");
+  const dotEl = document.querySelector("section:nth-of-type(3)").firstElementChild;
+  gesture(at(dotEl));
+  note("custom tag");
+  gesture(at(document.getElementById("go")));
+  document.querySelector(".ann-pop textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  out.popoverAfterEscape = Boolean(document.querySelector(".ann-pop"));
+
+  // pointercancel + foreign pointerId must not leave a preview or finish the drag.
+  fire("pointerdown", 100, 300, undefined, 11);
+  fire("pointermove", 220, 360, undefined, 11);
+  out.previewDuringDrag = Boolean(document.querySelector(".ann-preview"));
+  fire("pointerup", 220, 360, undefined, 99);
+  out.popoverAfterWrongPointer = Boolean(document.querySelector(".ann-pop"));
+  fire("pointercancel", 220, 360, undefined, 11);
+  out.previewAfterCancel = Boolean(document.querySelector(".ann-preview"));
+  fire("pointerup", 220, 360, undefined, 11);
+  out.popoverAfterCancel = Boolean(document.querySelector(".ann-pop"));
+
+  // Turning Annotate off mid-drag clears the preview and prevents completion.
+  fire("pointerdown", 100, 300, undefined, 12);
+  fire("pointermove", 220, 360, undefined, 12);
+  bar("Annotating").click();
+  out.previewAfterToggleOff = Boolean(document.querySelector(".ann-preview"));
+  fire("pointerup", 220, 360, undefined, 12);
+  out.popoverAfterToggleOff = Boolean(document.querySelector(".ann-pop"));
+
+  // Click page while not annotating: page receives the click.
+  document.getElementById("go").click();
+
+  // Fixed header note recorded while scrolled horizontally and vertically.
+  bar("Annotate").click();
+  scrollTo({ left: 250, top: 900, behavior: "instant" });
+  gesture(at(document.getElementById("pinned")));
+  note("fijo al hacer scroll");
+  scrollTo({ left: 0, top: 0, behavior: "instant" });
+  bar("Annotating").click();
+
+  out.boxesOnA = [...document.querySelectorAll("[data-ann-box]")].map((b) => b.dataset.annBox);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }));
+  out.boxesOnB = [...document.querySelectorAll("[data-ann-box]")].map((b) => b.dataset.annBox);
+  out.variant = document.documentElement.dataset.annVariant;
+  out.search = location.search;
+  out.stored = JSON.parse(localStorage.getItem("ann::" + location.pathname + "::r9"));
+  out.dotMatches = document.querySelector(out.stored[3].selector) === dotEl;
+
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  bar("Export").click();
+  out.exported = document.querySelector(".ann-modal textarea")?.value || "";
+  document.querySelector(".ann-modal button:last-child")?.click();
+  document.getElementById("result").textContent = JSON.stringify(out);
+});
+</script>
+</body>
+</html>
