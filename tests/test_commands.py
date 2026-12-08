@@ -221,6 +221,14 @@ class RetroTests(KitchenFixture):
         self.assertEqual([(p["text"], p["excluded"]) for p in prompts],
                          [(scheduled, "automation"), (agent, "agent-launched"), (tools, "agent-launched"), (quoted, None), (agent, None)])
 
+        # Leading T3 banners must be classified BEFORE `## My request for Codex:` extraction strips them.
+        wrapped_sched = f"{scheduled}\n## Context:\nfiles\n## My request for Codex:\nrun checks"
+        wrapped_agent = f"{agent}\n## Context:\nfiles\n## My request for Codex:\nreview diff"
+        self.write_codex("wrapped", "vscode", [(wrapped_sched, False), (wrapped_agent, False)])
+        wrapped = [p for p in json.loads(self.retro("--tool", "codex", "--include-automated").stdout) if p["session"] == "wrapped"]
+        self.assertEqual([(p["text"], p["excluded"]) for p in wrapped],
+                         [("run checks", "automation"), ("review diff", "agent-launched")])
+
     def test_antigravity_sources_tool_filter_provenance_and_redaction(self):
         cli = self.home / ".gemini" / "antigravity-cli" / "brain"
         acp = self.home / ".t3" / "userdata" / "providers" / "antigravity" / "f00d" / "antigravity-acp" / "brain"
@@ -297,16 +305,101 @@ class RetroTests(KitchenFixture):
         self.write_antigravity(brain, "lead", [
             {"step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:50Z", "tool_calls": [send, bash]},
             {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:55Z",
-             "tool_calls": [{"name": "mcp_t3-code_delegate_task", "args": {"task": '"Goal: impl\n<truncated 9 bytes>'}}],
+             # The launch tool name itself is cut out of the compact line; recovery must still inspect transcript_full.jsonl.
+             "tool_calls": [{"name": "read_file", "args": {"Path": '"<truncated 900 bytes>"'}}],
              "truncated_fields": ["tool_calls"]},
         ], full=[{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:55Z", "tool_calls": [delegate]}])
         self.write_codex("thread", "vscode", [(brief, False), "y esto lo escribí yo"])
+        # Same brief sent to another thread must NOT be excluded by a t3_thread_send targeting "thread".
+        self.write_codex("other-thread", "vscode", [(brief, False)])
         sdk = {"entrypoint": "sdk-ts", "origin": None, "promptSource": "sdk"}
         self.write_claude([self.claude_event(task, **sdk, cwd="/wt/x")], session="worker", folder="-wt-x")
         self.write_claude([self.claude_event(probe, **sdk, cwd="/tmp")], session="probe", folder="-tmp")
-        self.assertEqual(self.texts(), ["y esto lo escribí yo"])
+        self.assertEqual(self.texts(), [brief, "y esto lo escribí yo"])
         result = self.kitchen("retro", "--since", "1d", cwd=self.home)
-        self.assertIn("1 prompts included · 3 excluded (agent-launched 3)", result.stdout.splitlines()[-1])
+        self.assertIn("2 prompts included · 3 excluded (agent-launched 3)", result.stdout.splitlines()[-1])
+
+    def test_antigravity_preserves_xml_tight_banners_ambiguous_full_relative_cwd_and_symlinks(self):
+        cli = self.home / ".gemini" / "antigravity-cli" / "brain"
+        xml_cli = "Please parse <user_request>example</user_request> cleanly"
+        xml_t3 = "Keep <t3_code_instructions>literal</t3_code_instructions> intact"
+        not_banner = "[T3 Code: scheduled task setup] cómo lo configuro?"
+        self.write_antigravity(cli, "xml-1", [
+            self.ag_input(0, self.ag_envelope(xml_cli, wrapped=False)),
+            self.ag_input(1, self.ag_envelope(xml_t3), ts="2099-01-01T10:01:00Z"),
+            self.ag_input(2, self.ag_envelope(not_banner), ts="2099-01-01T10:02:00Z"),
+        ])
+
+        # Ambiguous duplicate step_index and mismatched created_at in transcript_full.jsonl must stay unknown.
+        cut = self.ag_envelope("ignored")[:50] + "\n<truncated 800 bytes>\n" + self.ag_envelope("ignored")[-60:]
+        self.write_antigravity(cli, "ambig", [
+            self.ag_input(4, cut, truncated_fields=["content"], ts="2099-01-01T10:03:00Z"),
+            self.ag_input(5, cut, truncated_fields=["content"], ts="2099-01-01T10:04:00Z"),
+        ], full=[
+            self.ag_input(4, self.ag_envelope("wrong one"), ts="2099-01-01T10:03:00Z"),
+            self.ag_input(4, self.ag_envelope("wrong two"), ts="2099-01-01T10:03:00Z"),
+            self.ag_input(5, self.ag_envelope("wrong timestamp"), ts="2099-01-01T11:59:00Z"),
+        ])
+
+        # Symlinked session directory across a second Antigravity root is counted once.
+        mirror = self.home / "mirror-ag" / "brain"
+        mirror.mkdir(parents=True)
+        (mirror / "xml-1-link").symlink_to(cli / "xml-1")
+        (self.home / "config").mkdir(exist_ok=True)
+        (self.home / "config" / "retro-sources.txt").write_text(f"{mirror}\n")
+
+        # Relative Cwd in run_command must never resolve against kitchen retro's own cwd.
+        rel_probe = "Relative cwd prompt that should not link to retro cwd"
+        sub = self.home / "relsub"
+        sub.mkdir()
+        self.write_antigravity(cli, "rel-lead", [{
+            "step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2099-01-01T09:59:50Z",
+            "tool_calls": [{"name": "run_command", "args": self.compact_args({"CommandLine": f"claude -p '{rel_probe}'", "Cwd": "relsub"})}],
+        }])
+        sdk = {"entrypoint": "sdk-ts", "origin": None, "promptSource": "sdk"}
+        self.write_claude([self.claude_event(rel_probe, **sdk, cwd=str(sub))], session="rel-child", folder="-relsub")
+
+        self.assertEqual(self.texts("--tool", "antigravity"), [xml_cli, xml_t3, not_banner])
+        ambig = [p for p in json.loads(self.retro("--tool", "antigravity", "--include-automated").stdout) if p["session"] == "ambig"]
+        self.assertEqual([p["excluded"] for p in ambig], ["unknown", "unknown"])
+        rel = json.loads(self.retro("--tool", "claude", "--include-automated").stdout)
+        self.assertEqual([p["excluded"] for p in rel], ["unknown"], "relative Cwd cannot prove linked launch")
+
+    def test_antigravity_malformed_lines_and_unreadable_sources_report_truthful_coverage(self):
+        cli = self.home / ".gemini" / "antigravity-cli" / "brain"
+        log = cli / "bad-json" / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text(
+            json.dumps(self.ag_input(0, self.ag_envelope("bueno", wrapped=False))) + "\n"
+            + '{"step_index": 1, "type": "USER_INPUT", broken\n'
+            + json.dumps({"step_index": 2, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                          "created_at": 1700000000, "content": self.ag_envelope("numeric ts", wrapped=False)}) + "\n"
+        )
+        res = self.kitchen("retro", "--since", "1d", "--tool", "antigravity", cwd=self.home)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.texts("--tool", "antigravity"), ["bueno"])
+        self.assertIn("partial (2 malformed)", res.stdout.splitlines()[-1])
+
+        if os.geteuid() == 0:
+            return
+        self.write_claude([self.claude_event("claude sigue vivo")])
+        locked_log = cli / "locked-s" / ".system_generated" / "logs" / "transcript.jsonl"
+        locked_log.parent.mkdir(parents=True)
+        locked_log.write_text(json.dumps(self.ag_input(0, self.ag_envelope("secreto", wrapped=False))) + "\n")
+        locked_log.chmod(0o000)
+        self.addCleanup(lambda: locked_log.chmod(0o644) if locked_log.exists() else None)
+        claude_res = self.kitchen("retro", "--since", "1d", "--tool", "claude", cwd=self.home)
+        self.assertEqual(claude_res.returncode, 0, claude_res.stderr)
+        self.assertEqual(self.texts("--tool", "claude"), ["claude sigue vivo"])
+        self.assertIn("unknown (launch scan:", claude_res.stdout.splitlines()[-1])
+
+        locked_brain = self.home / ".gemini" / "antigravity-locked" / "brain"
+        locked_brain.mkdir(parents=True)
+        locked_brain.chmod(0o000)
+        self.addCleanup(lambda: locked_brain.chmod(0o755) if locked_brain.exists() else None)
+        ag_res = self.kitchen("retro", "--since", "1d", "--tool", "antigravity", cwd=self.home)
+        self.assertEqual(ag_res.returncode, 0, ag_res.stderr)
+        self.assertIn("antigravity ~/.gemini/antigravity-locked/brain unknown (Permission denied)", ag_res.stdout.splitlines()[-1])
 
 
 if __name__ == "__main__":
