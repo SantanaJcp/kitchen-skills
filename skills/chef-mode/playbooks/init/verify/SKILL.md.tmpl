@@ -36,7 +36,7 @@ $V sql "<query>" --expect "<rows>"
 $V diff <before> <after>    # ignores volatile fields: <list>
 ```
 
-`$V shots <feature>` (optional) captures the `DESIGN.md` viewport x state matrix from the real running app built at `HEAD`, never a `*-preview.html` harness, and writes `manifest.json` with each capture's `file`, `url`, `sha` (equal to `HEAD`, proven by `doctor` or a live served-instance build-SHA check), `viewport`, `state` and `rows`. A capture whose SHA cannot be proven fails the command.
+`$V shots <feature>` (optional) captures the `DESIGN.md` viewport x state matrix from the real running app built at `HEAD`, never a `*-preview.html` harness, and writes `manifest.json` recording each capture's `file`, `url`, `sha` (equal to `HEAD`), `viewport`, `state`, `rows`, and the served-instance verification (`doctor` or a live build-SHA check tied to the captured `url` and `HEAD`). A capture whose served-instance SHA cannot be proven fails the command.
 
 UI surfaces are driven through `$V` too, so the gate is the same everywhere. In T3 Code an agent may also look at them with `preview_*` (web) or `device_*` (mobile) and keep the recording as evidence; that is extra proof, never a replacement for `$V prove`.
 

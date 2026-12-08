@@ -87,7 +87,7 @@ Label every claim: measured (you ran it; say what and what came out), inferred (
 
 - **Why:** the owner calibrates trust on the label; an inference presented as a measurement is how wrong decisions get made with confidence. The labels compress the deck's evidence ladder: reproduced it in the app, ran it, showed it cannot happen, pointed at the line, said it.
 - **When:** every report, review finding and handoff.
-- **Enforced by:** `second-opinion` findings carry measured or inferred evidence and the principle they violate; `catch-me-up`, `feature-xray`, `formal-verification`, `handoff` and `ui-proposal` require evidence labels; the init pull request carries each command and its output.
+- **Enforced by:** `second-opinion` findings carry measured or inferred evidence and the principle they violate; `catch-me-up`, `feature-xray`, `formal-verification`, `handoff`, `ui-proposal`, and the arena playbook require evidence labels; the init pull request carries each command and its output.
 
 ## 9. Small, owned, short enough to read (`small-owned`)
 
