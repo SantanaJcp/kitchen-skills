@@ -18,7 +18,7 @@ The owner decides on a rendered page with real data, not on a description or a p
 
 ## 1. Variant scope (never code first)
 
-- **1 proposal** for an incremental change or one that follows a clear existing pattern.
+- **1 proposal** for an incremental change or one that follows a clear existing pattern, unless it removes behavior or a control users rely on (a one-way door under `doors`, which always takes 2 structurally distinct options).
 - **2 structurally distinct variants** for a new screen or a redesign. Two by default; never 3 or more unless the owner asks, and never cosmetic-only swaps (`exhaust-the-design-space`: variants differ in structure, flow, or information hierarchy).
 - All variants share the exact same realistic data, copy, and assets, including `0` rows, `1` row, dense (25+ rows), and long text, so the comparison is fair.
 
@@ -35,17 +35,17 @@ Write `docs/design/<area>/proposal.html`: one self-contained HTML file that link
 
 ## 3. Pre-critique before the owner looks
 
-- Render every variant x `DESIGN.md` viewport x state with headless Chromium (`--screenshot`, `--window-size=<w>,<h>`) into `docs/design/<area>/captures/r<n>/`.
+- Render every variant x `DESIGN.md` viewport x state with headless Chromium (`--screenshot`, `--window-size=<w>,<h>`) into `docs/design/<area>/captures/r<n>/`, and write `docs/design/<area>/captures/r<n>/manifest.json` listing each capture's file, `url`, `viewport`, `state`, `rows`, and `ann_rev`.
 - Self-check the PNGs against the contract above and the inventory from step 0.
-- Run **1 round** of `second-opinion` in **UI** mode with target `design proposal` (proposal PNGs, `DESIGN.md`, current-app captures). Fix confirmed P0/P1 findings and re-render before the owner sees anything.
+- Run **1 round** of `second-opinion` in **UI** mode with target `design proposal` (`captures/r<n>/manifest.json`, proposal PNGs, `DESIGN.md`, current-app captures). Fix confirmed P0/P1 findings and re-render before the owner sees anything.
 
 ## 4. Owner review and resolution rounds
 
 Present, in one short message:
 
-1. A read-only URL to the proposal:
-   - In T3 Code, `preview_open` on the local file or the served port.
-   - Otherwise `python3 -m http.server 0 --bind 127.0.0.1 --directory docs/design/<area>`, reached through `tailscale serve --bg --https=<port>` or `ssh -L`. Never bind `0.0.0.0`. Stop the server and remove the serve rule when the round ends.
+1. A read-only URL served by `python3 -m http.server 0 --bind 127.0.0.1 --directory docs/design/<area>`. Never bind `0.0.0.0`.
+   - In T3 Code, open it with `preview_open` using `target: { kind: "environment-port", port }`.
+   - Outside T3, expose it through `tailscale serve --bg --https=<port>` or `ssh -L`. Stop the server and remove the serve rule when the round ends.
 2. The current `ann-rev`.
 3. A three-line summary of the variants and what differs.
 4. Mobile-glance PNGs (narrowest `DESIGN.md` viewport, dense state).
@@ -66,9 +66,9 @@ On each feedback round:
 
 Once the owner approves a variant:
 
-- Freeze `docs/design/<area>/approved/`: the approved HTML at that `ann-rev`, rendered PNGs of the chosen variant across every `DESIGN.md` viewport and state, and the closed resolution tables.
-- Commit it as the **first commit** on the implementation branch, before any production code, and add one line to the project's `decisions.md` naming the area, the variant, the `ann-rev`, and the freeze SHA.
-- Implementation PRs never edit `approved/`. Prove it with `git diff --quiet <freeze-sha> -- docs/design/<area>/approved/` (exit 0); a change to the approved design goes back through step 4 as a new round.
+- Freeze `docs/design/<area>/approved/`: the approved HTML at that `ann-rev` with any linked project stylesheets, tokens, or local assets inlined or snapshotted inside `approved/` (so later stylesheet edits never alter how the frozen reference renders), rendered PNGs of the chosen variant across every `DESIGN.md` viewport and state with their `manifest.json`, and the closed resolution tables.
+- Commit `approved/` plus a one-line `decisions.md` entry (area, variant, `ann-rev`, `approved/` path) as the **first commit** on the implementation branch, before any production code; cite the resulting `<freeze-sha>` in the PR body and verification checks.
+- Implementation PRs never edit `approved/`. Prove it against the pinned PR head with `git diff --quiet <freeze-sha> <head> -- docs/design/<area>/approved/` (exit 0); a change to the approved design goes back through step 4 as a new round.
 - The implementation PR's `second-opinion` UI review uses `approved/` as its reference.
 
 ## Reply
