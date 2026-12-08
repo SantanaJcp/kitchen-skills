@@ -1,0 +1,5 @@
+interface:
+  display_name: "UI Proposal"
+  short_description: "Prototype a screen or redesign, review it in rounds, and freeze the approved baseline"
+policy:
+  allow_implicit_invocation: false
