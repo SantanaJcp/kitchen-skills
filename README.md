@@ -56,7 +56,7 @@ kitchen doctor              # check links, python3, gh, and nightly timers
 kitchen check               # lint skills, scan for private data/secrets, run every test
 kitchen guards ../some-repo # install kitchen-guard and chef-mode-after-compact in that repo (--check detects drift)
 kitchen init ../some-repo   # print the init playbook for an agent to set up a repo
-kitchen retro --since 7d    # extract your prompts from Claude Code, Codex, and retro-sources.txt
+kitchen retro --since 7d    # extract your prompts from Claude Code, Codex, Antigravity, and retro-sources.txt
 ```
 
 Nightly checks are scheduled per machine with `automation/bin/install-schedule <project> [hour]` (details in `automation/README.md`).
