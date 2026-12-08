@@ -217,6 +217,7 @@ class Playback(unittest.TestCase):
             raise unittest.SkipTest("no chromium or google-chrome on PATH: live playback checks skipped, not passed")
         cls.tmp = None
         cls.server = None
+        cls.server_started = False
         cls.procs = []
         try:
             cls.tmp = Path(tempfile.mkdtemp(prefix="kitchen-annotate-"))
@@ -229,6 +230,7 @@ class Playback(unittest.TestCase):
             handler = functools.partial(Quiet, directory=str(site))
             cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
             threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+            cls.server_started = True
             cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}/"
             cls.chromium = chromium
             cls.results = cls.run_batch(cls.RUNS)
@@ -264,9 +266,11 @@ class Playback(unittest.TestCase):
         cls.procs = []
         server = getattr(cls, "server", None)
         if server:
-            server.shutdown()
+            if getattr(cls, "server_started", False):
+                server.shutdown()
             server.server_close()
             cls.server = None
+            cls.server_started = False
         if getattr(cls, "tmp", None):
             shutil.rmtree(cls.tmp, ignore_errors=True)
 
@@ -427,6 +431,16 @@ class Playback(unittest.TestCase):
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+        try:
+            super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def log_message(self, *args):
         pass
 

@@ -5,6 +5,7 @@
 <meta name="ann-rev" content="r9">
 <title>Annotate mode driver</title>
 <style>
+  html { scroll-behavior: smooth; }
   body { margin: 0; font: 15px/1.4 system-ui, sans-serif; min-width: 2200px; min-height: 2400px; }
   section { box-sizing: border-box; width: 1280px; height: 240px; padding: 20px; }
   #pinned { position: fixed; top: 0; left: 900px; width: 200px; height: 40px; background: #eee; }
@@ -97,10 +98,10 @@ addEventListener("load", () => {
 
   // Fixed header note recorded while scrolled horizontally and vertically.
   bar("Annotate").click();
-  scrollTo(250, 900);
+  scrollTo({ left: 250, top: 900, behavior: "instant" });
   gesture(at(document.getElementById("pinned")));
   note("fijo al hacer scroll");
-  scrollTo(0, 0);
+  scrollTo({ left: 0, top: 0, behavior: "instant" });
   bar("Annotating").click();
 
   out.boxesOnA = [...document.querySelectorAll("[data-ann-box]")].map((b) => b.dataset.annBox);

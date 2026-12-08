@@ -118,7 +118,7 @@ html.ann-on,html.ann-on *{cursor:crosshair}`;
         if (!matchesView(focusNote, cur)) return banner(`focus ${focus} belongs to v=${focusNote.v ?? "*"}, state=${focusNote.state ?? "*"}, not v=${cur.v}, state=${cur.state}`);
       }
       const hasScroll = Boolean(focusNote && (Number.isFinite(focusNote.scrollX) || Number.isFinite(focusNote.scrollY)));
-      if (hasScroll) scrollTo(Number.isFinite(focusNote.scrollX) ? focusNote.scrollX : 0, Number.isFinite(focusNote.scrollY) ? focusNote.scrollY : 0);
+      if (hasScroll) scrollTo({ left: Number.isFinite(focusNote.scrollX) ? focusNote.scrollX : 0, top: Number.isFinite(focusNote.scrollY) ? focusNote.scrollY : 0, behavior: "instant" });
       try {
         draw(visible, focus, notes);
       } catch (err) {
@@ -126,7 +126,7 @@ html.ann-on,html.ann-on *{cursor:crosshair}`;
       }
       if (focus && !hasScroll) {
         const box = layer.querySelector(`[data-ann-box="${CSS.escape(focus)}"]`);
-        if (box) scrollTo(Math.max(0, parseFloat(box.style.left) - 60), Math.max(0, parseFloat(box.style.top) - 60));
+        if (box) scrollTo({ left: Math.max(0, parseFloat(box.style.left) - 60), top: Math.max(0, parseFloat(box.style.top) - 60), behavior: "instant" });
       }
     };
     return d.readyState === "loading" ? d.addEventListener("DOMContentLoaded", run) : run();
@@ -148,7 +148,7 @@ html.ann-on,html.ann-on *{cursor:crosshair}`;
     history.replaceState(history.state, "", url);
     cancelDrag();
     window.dispatchEvent(new CustomEvent("ann:change", { detail: syncRoot() }));
-    requestAnimationFrame(() => scrollTo(x, y));
+    requestAnimationFrame(() => scrollTo({ left: x, top: y, behavior: "instant" }));
     render();
   };
 
