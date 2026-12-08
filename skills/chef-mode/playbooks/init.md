@@ -29,6 +29,7 @@ One message of numbered questions. For each: what is there today, one sentence o
 5. **AGENTS.md.** A `## Verify` section naming `bin/check` and the verify skill, and `Autonomy: propose` or `Autonomy: merge` (from chef-mode's ladder), followed by "It applies in chef mode (`/chef-mode`); outside it, open the pull request and leave the merge to the owner." Recommend `propose` until the owner has seen the guardrails work.
 6. **decisions.md.** From [decisions.md](init/decisions.md), with each one-way door below as an owed `- [ ]`. Recommend yes when it is missing.
 7. **Formal check** (optional). Offer only when the repo has concurrency, retries, ordering, permissions, money, or sync; otherwise omit. Today: any `formal-<area>` skill and the promise to check (`file:line`). If yes: follow `formal-verification` on its own branch after this PR.
+8. **UI guardrails** (optional). Offer only when the repo has a UI; otherwise omit. Yes writes `DESIGN.md` (tokens or CSS variables, a mandatory viewport matrix, realistic data fixtures, forbidden internal jargon), adds mechanical guard tests (no horizontal overflow, touch targets at least 44px, dark/light scrollbar parity, and the `docs/design/<area>/approved/` freeze check), and adds the optional `$V shots` to the verify skill. Recommend yes when the repo has user-facing screens.
 
 One-way doors are printed, never run: a ruleset or branch protection requiring the check on the shared base, with the exact `gh api` command. They go in the pull request body as numbered decisions.
 
@@ -47,7 +48,8 @@ Prove each piece the owner said yes to; a piece they declined has nothing to pro
 2. Check contract, negative control: plant a defect in a file `commit` runs, run `bin/check commit`, see it fail, revert the defect. Never report done on a control that stayed green.
 3. Check contract: `bin/check integrate` green once.
 4. Pre-commit hook: `git config core.hooksPath .githooks`, stage the planted defect and run `git commit`: the hook must refuse it. Revert.
-5. Guards: pipe `{"tool_name":"Bash","cwd":"<repo>","tool_input":{"command":"..."}}` into `.kitchen/hooks/kitchen-guard` for `git push origin HEAD:<base>`, `git commit --no-verify -m x`, and `rm -rf /x` and see exit 2 on each.
+5. UI guardrails: `$V shots <feature>` writes `manifest.json` against the running app built at `HEAD`, and each UI guard test must fail red on a planted defect (an overflowing element, a 30px target) before you revert it.
+6. Guards: pipe `{"tool_name":"Bash","cwd":"<repo>","tool_input":{"command":"..."}}` into `.kitchen/hooks/kitchen-guard` for `git push origin HEAD:<base>`, `git commit --no-verify -m x`, and `rm -rf /x` and see exit 2 on each.
 
 Keep each command and its last lines of output for the pull request.
 

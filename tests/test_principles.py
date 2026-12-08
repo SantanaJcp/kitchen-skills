@@ -77,7 +77,8 @@ class Principles(unittest.TestCase):
 
     def test_reviewer_effort_lives_only_in_models_toml(self):
         level = re.compile(r"\b(low|medium|high|xhigh|max)\s+(reasoning\s+)?effort\b", re.IGNORECASE)
-        for rel in ("PRINCIPLES.md", "skills/chef-mode/SKILL.md", "skills/second-opinion/SKILL.md", "skills/ui-proposal/SKILL.md"):
+        for rel in ("PRINCIPLES.md", "skills/chef-mode/SKILL.md", "skills/second-opinion/SKILL.md", "skills/ui-proposal/SKILL.md",
+                    "skills/chef-mode/playbooks/arena.md", "skills/chef-mode/playbooks/init.md"):
             with self.subTest(file=rel):
                 text = (REPO / rel).read_text(encoding="utf-8")
                 self.assertEqual([m.group(0) for m in level.finditer(text)], [], "set effort in models.toml instead")
@@ -136,6 +137,44 @@ class Principles(unittest.TestCase):
         self.assertIn("--bind 127.0.0.1", text, "the review server binds loopback only")
         self.assertEqual(text.count("0.0.0.0"), text.count("Never bind `0.0.0.0`"), "0.0.0.0 appears only as a prohibition")
         self.assertNotIn("—", text, "no em dashes")
+
+    def test_arena_playbook_and_init_ui_bridge(self):
+        arena = REPO / "skills" / "chef-mode" / "playbooks" / "arena.md"
+        self.assertTrue(arena.is_file(), "the arena playbook exists")
+        text = arena.read_text(encoding="utf-8")
+        self.assertLessEqual(text.count("\n"), 75, "arena stays a short playbook")
+        self.assertNotIn("—", text, "no em dashes")
+        names = declared(arena)
+        self.assertTrue(names, "arena declares the principles it enforces")
+        self.assertEqual([n for n in names if n not in self.ids], [], "arena names only known principles")
+        playbooks = CHEF_MODE.read_text(encoding="utf-8").split("## Playbooks", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("(playbooks/arena.md)", playbooks, "chef-mode routes to the arena playbook")
+        self.assertRegex(text, r"(?si)all 3.*one-way door.*measurable experiment.*at least 2 structurally distinct", "a 3-condition entry gate")
+        self.assertRegex(text, r"(?s)`explain-the-number`.*hypothesis.*dataset snapshot.*metrics.*noise floor.*stop rules", "pre-registration before coding")
+        self.assertRegex(text, r"(?s)fails? red.*N\+1.*cross-tenant", "the shared harness fails red on planted N+1 and cross-tenant defects")
+        self.assertIn("~/.cache/kitchen-arena/<topic>/", text, "candidate worktrees live on disk under ~/.cache")
+        self.assertRegex(text, r"never `/tmp`", "never /tmp")
+        self.assertRegex(text, r"(?s)strictly sequential.*`2x`.*noise floor.*tie", "sequential runs and a 2x noise floor tie rule")
+        self.assertRegex(text, r"`unknown` or `incomplete`", "failed runs are unknown or incomplete")
+        self.assertRegex(text, r"(?s)\*\*1 base winner\*\*.*at most \*\*1 surgical graft\*\*.*re-run the full harness", "1 base plus at most 1 re-measured graft")
+        self.assertIn("git worktree list", text, "cleanup proof lists worktrees")
+        self.assertIn("docker ps -a --filter label=arena=<topic>", text, "cleanup proof lists labelled containers")
+        self.assertIn("`decisions.md`", text, "the winner and the losers' reasons are handed off")
+        init = (REPO / "skills" / "chef-mode" / "playbooks" / "init.md").read_text(encoding="utf-8")
+        self.assertNotIn("—", init, "no em dashes")
+        self.assertRegex(init, r"\*\*UI guardrails\*\* \(optional\)", "init offers UI guardrails as an option")
+        for token in ("`DESIGN.md`", "44px", "overflow", "`docs/design/<area>/approved/`", "`$V shots`"):
+            with self.subTest(init_token=token):
+                self.assertIn(token, init, "init's UI guardrails name each piece")
+        prove = init.split("## 4. Prove it", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(prove, r"UI guardrails.*`\$V shots.*`manifest.json`.*`HEAD`.*fail red on a planted defect", "init proves the UI guardrails")
+        verify = REPO / "skills" / "chef-mode" / "playbooks" / "init" / "verify"
+        for name in ("README.md", "SKILL.md.tmpl"):
+            with self.subTest(verify=name):
+                body = (verify / name).read_text(encoding="utf-8")
+                self.assertRegex(body, r"`(?:\$V )?shots(?: <feature>)?` \(optional\)", "shots is an optional command")
+                self.assertRegex(body, r"real running app.*`HEAD`.*never.*`\*-preview\.html`", "shots captures the real app at HEAD")
+                self.assertRegex(body, r"`manifest.json`.*`url`.*`sha`.*`viewport`.*`state`.*`rows`", "shots writes a pinned manifest")
 
     def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))
