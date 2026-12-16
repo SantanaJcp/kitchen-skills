@@ -224,7 +224,11 @@ class GuardEdgeTests(HookFixture):
 
 
 class AfterCompactTests(HookFixture):
-    def test_prints_all_13_principles_and_reread_line_without_transcript_parsing(self):
+    def test_compact_reminder_matches_chef_mode_group_actions_without_an_install(self):
+        mode = (ROOT / "skills/chef-mode/SKILL.md").read_text(encoding="utf-8")
+        section = mode.split("## Principles\n", 1)[1].split("\n## ", 1)[0]
+        actions = [line for line in section.splitlines() if line.startswith("- `")]
+        self.assertEqual(len(actions), 13)
         for label, extra, expected_path in (
             ("claude", {"CLAUDE_PROJECT_DIR": str(self.home)}, "~/.claude/skills/chef-mode/SKILL.md"),
             ("codex", {}, "~/.agents/skills/chef-mode/SKILL.md"),
@@ -238,10 +242,10 @@ class AfterCompactTests(HookFixture):
                 self.assertEqual(out["hookEventName"], "SessionStart")
                 ctx = out["additionalContext"]
                 self.assertIn(f"If you were in chef mode, re-read {expected_path} now.", ctx)
-                for pid in ("prove", "truthful-state", "no-fallbacks", "root-cause", "encode-lessons",
-                            "owner-attention", "doors", "evidence", "small-owned", "isolate",
-                            "cross-review", "handoff", "design"):
-                    self.assertIn(f"`{pid}`", ctx)
+                self.assertEqual([line for line in ctx.splitlines() if line.startswith("- ")], actions)
+                self.assertIn("grants no authority", ctx)
+                self.assertIn("two rounds", ctx)
+                self.assertIn("confirmed P0/P1", ctx)
 
 
 if __name__ == "__main__":

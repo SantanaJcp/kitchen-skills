@@ -8,7 +8,7 @@ Two scripts, installed per project with `kitchen guards <repo>` (into `.kitchen/
   3. `git push` to `dev`, `main`, `master`, or a pattern in `~/.config/kitchen/shared-branches.txt`;
   4. private-terms denylist matches in text published (`git commit`, `gh pr/issue`) from a kitchen checkout.
   Fails closed (exit 2) on unreadable input or an unparseable command mentioning `git`, `rm`, or `gh`.
-- `chef-mode-after-compact` (`SessionStart` on `compact`): prints the 13 principles (one line each) and tells the agent to re-read `chef-mode/SKILL.md` if it was in chef mode. No transcript parsing.
+- `chef-mode-after-compact` (`SessionStart` on `compact`): prints the 13 group actions even without a local Kitchen installation. It asks an agent already in chef mode to re-read `chef-mode/SKILL.md` for all 37 actions. It never parses the transcript or grants authority. `tests/test_hooks.py` checks the reminder against the index.
 
 Attack corpus and known limits (`eval`, nested `$(...)`, `xargs`, `find -exec`, ANSI-C escapes, git aliases, scripts in files, piped shells): `tests/corpus/hooks/cases.json`.
 

@@ -8,10 +8,9 @@ My personal agent kitchen: small, owned skills plus the minimal tooling that kee
 
 | Path | What lives there |
 |---|---|
-| `PRINCIPLES.md` | The 13 principles every rule, hook, and check points at (pstack's 24 folded in) |
-| `principles/` | One short leaf per nested principle, linked from `PRINCIPLES.md` and `chef-mode` |
+| [`PRINCIPLES.md`](PRINCIPLES.md) | 37 independent principles with IDs, conditions, actions and rationale |
 | `decisions.md` | Decisions about the kitchen that outlive a session |
-| `skills/chef-mode/` | The mode: the 13 principles inline, doors and autonomy ladder, and playbooks routing to the other skills |
+| [`skills/chef-mode/`](skills/chef-mode/SKILL.md) | All 37 actions in 13 groups, project authority, delegation and playbooks |
 | `skills/<name>/` | Fifteen manual-only skills, reached through `chef-mode` or by name |
 | `bin/kitchen` | The CLI: `install`, `doctor`, `check`, `guards`, `init`, `retro` |
 | `hooks/` | `kitchen-guard` (PreToolUse Bash guard) and `chef-mode-after-compact` (SessionStart compact reminder) |
@@ -20,6 +19,13 @@ My personal agent kitchen: small, owned skills plus the minimal tooling that kee
 | `tests/` | Unit tests and attack corpora |
 
 Project-specific skills (deploy, verification for one app) stay in that project's `.agents/skills/`.
+
+## Working in chef mode
+
+For a retry, `make-operations-idempotent` says to reconcile the actual state and preserve the next distinct operation. The agent sees that action in the index and can look up its ID directly in `PRINCIPLES.md`. The 24 former detail files now have their own sections there.
+
+- **Delegation.** Give the worker the goal, limits, revision, local rule and verification. Include a specific risk when known. For example, replay the previous request while a new one is open and check that the new one survives.
+- **Review.** Reviewers look beyond the diff and check whether tests could pass with broken behavior. The lead checks the real failure path and impact before requesting a fix. Missing required evidence stays visible even in a review with no findings.
 
 ## Install
 
@@ -32,7 +38,7 @@ bin/kitchen install   # links the skills into ~/.claude/skills, ~/.agents/skills
 bin/kitchen doctor    # verifies links, python3, gh, and any nightly timer
 ```
 
-Every installed path is a symlink back into this repo, so `git pull` updates them. `install` writes no global rules or global hooks; your `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` stay yours. It sets this clone's `core.hooksPath` to `.githooks` and refuses to overwrite unmanaged paths (`--backup` moves them to `~/.kitchen-backups/`).
+The installed skills and CLI are symlinks into this repo, so `git pull` updates them. `install` writes no global rules or global hooks; your `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` stay yours. It sets this clone's `core.hooksPath` to `.githooks` and refuses to overwrite unmanaged paths (`--backup` moves them to `~/.kitchen-backups/`).
 
 Every kitchen skill is manual-only (`disable-model-invocation: true` for Claude Code and `allow_implicit_invocation: false` for Codex). In a project, how far an agent in chef mode may go on two-way doors is set by `Autonomy: propose|merge|ship` in that project's `AGENTS.md` (read from the shared base branch; default `propose`). One-way doors wait for owner approval on every rung.
 
@@ -46,7 +52,9 @@ Per-project hooks installed with `kitchen guards <repo>` (into `.kitchen/hooks/`
   3. `git push` to `dev`, `main`, `master`, or patterns in `~/.config/kitchen/shared-branches.txt`;
   4. private denylist terms (`~/.config/kitchen/denylist.txt`) in text published from a kitchen checkout.
   Fails closed (exit 2) on unreadable input or an unparseable command touching `git`, `rm`, or `gh`. See `hooks/README.md` and `tests/corpus/hooks/cases.json` for known limits.
-- `chef-mode-after-compact`: on `SessionStart` (`compact`), prints the 13 principles and tells the agent to re-read `chef-mode/SKILL.md` if it was in chef mode.
+- `chef-mode-after-compact`: on `SessionStart` (`compact`), prints the 13 group actions and asks agents already in chef mode to re-read the full index. It grants no authority.
+
+These hooks run in Claude Code and Codex. Antigravity gets the skills only. Projects keep copies of the hooks. Use `kitchen guards <repo> --check` to detect stale copies, then `kitchen guards <repo>` to refresh them.
 
 ## Commands
 

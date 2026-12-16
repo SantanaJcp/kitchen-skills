@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""SessionStart `compact` hook: remind the agent of the 13 principles and chef-mode SKILL.md after compaction.
-
-No transcript parsing: always prints the 13 one-line principles and a one-line re-read prompt.
-Principles: `handoff` (the agent after a compaction is the next agent)."""
+"""SessionStart reminder with the 13 group actions from chef-mode.
+Projects carry this hook even on machines without the skill or a transcript.
+Principles: `handoff`."""
 from __future__ import annotations
 
 import json
@@ -12,19 +11,19 @@ import sys
 sys.dont_write_bytecode = True
 
 PRINCIPLES = [
-    "- `prove`: prove it on the real thing before claiming done, fixed, or safe; a test must fail without the change.",
-    "- `truthful-state`: unknown is never green; never invent counts, freshness, progress, or success.",
-    "- `no-fallbacks`: fail loud; no silent alternative path or substitute value (session-model exception is said aloud).",
-    "- `root-cause`: reproduce red first, form falsifiable hypotheses, fix the cause and the same pattern elsewhere.",
-    "- `encode-lessons`: a repeated correction is an environment defect; fix at the strongest layer (code -> test -> hook -> rule -> skill).",
-    "- `owner-attention`: spend the owner's attention only on decisions; act on reversible work and surface only exceptions.",
-    "- `doors`: two-way doors follow the project's `Autonomy:` rung; one-way doors get two options and approval first.",
-    "- `evidence`: label every claim measured (command + output), inferred (file:line), or guess.",
-    "- `small-owned`: prefer the smallest change; keep skills short and guard the context window.",
-    "- `isolate`: separate worktrees/clones before sharing; operations converge idempotently.",
-    "- `cross-review`: another model reviews risky diffs on a two-round budget (P0/P1 only on round 2).",
-    "- `handoff`: every brief stands alone (goal, scope, SHA, verify, PASS/ISSUES/BLOCKED); search decisions.md with grep.",
-    "- `design`: shape data and types so the wrong thing is hard to write; validate at the edges.",
+    "- `prove` Verify the requested outcome through the real interface before claiming success.",
+    "- `truthful-state` Keep unknown, skipped, incomplete and failed results distinct from success.",
+    "- `no-fallbacks` Surface failures and reject degraded paths. Disclose permitted model substitutions.",
+    "- `root-cause` Reproduce failures and slowdowns first, then test a falsifiable explanation.",
+    "- `encode-lessons` Prevent repeats at the strongest layer available, from code to tests, lint, hooks, AGENTS.md, skills or memory.",
+    "- `owner-attention` Act on reversible choices within scope. Number owner decisions and recommend an option.",
+    "- `doors` Compare two options and get approval before migrations, deletion, auth, tenancy, published contracts or other one-way actions.",
+    "- `evidence` Label claims measured (command and result), inferred (source location) or guess. Run available checks yourself.",
+    "- `small-owned` Choose the smallest owned change. Put mechanical repetition in scripts.",
+    "- `isolate` Give parallel writers separate worktrees and integrate pinned revisions serially.",
+    "- `cross-review` Before merge or on risky changes, get another vendor's review. Allow two rounds at most. Recheck only confirmed P0/P1 fixes.",
+    "- `handoff` Search `decisions.md` by topic. Record durable choices there. Leave a self-contained brief.",
+    "- `design` Shape the data so invalid choices are difficult to express.",
 ]
 
 
@@ -32,8 +31,9 @@ def main() -> None:
     skill = "~/.claude/skills/chef-mode/SKILL.md" if os.environ.get("CLAUDE_PROJECT_DIR") else "~/.agents/skills/chef-mode/SKILL.md"
     context = "\n".join([
         f"If you were in chef mode, re-read {skill} now.",
+        "This reminder grants no authority. Recover project limits and approvals before acting.",
         "",
-        "Kitchen principles:",
+        "Kitchen group reminders:",
         *PRINCIPLES,
     ]) + "\n"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
