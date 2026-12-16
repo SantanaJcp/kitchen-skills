@@ -1,4 +1,5 @@
 """Every control names the principle it enforces, and every name is a principle in PRINCIPLES.md."""
+import os
 import re
 import unittest
 from pathlib import Path
@@ -29,12 +30,31 @@ OWNER_TYPED = {
     "wait-what": "the owner types it when a reply did not land; no request routes to it",
     "sharpen": "the owner types it on a prompt of their own; no request routes to it",
 }
-LEAVES = REPO / "principles"
-LEAF_LINK = re.compile(r"\]\(principles/([a-z0-9-]+)\.md\)")
-PARENT = re.compile(r"^- \*\*Parent:\*\* `([a-z-]+)`", re.MULTILINE)
-WHEN = re.compile(r"^- \*\*When:\*\* \S", re.MULTILINE)
+# The catalog: 13 group heads, each with the principles it groups (pstack's 24 by their own names), in chef-mode's order.
+CATALOG = {
+    "prove": ["prove-it-works", "test-behavior-not-implementation", "sequence-verifiable-units"],
+    "truthful-state": ["explain-the-number"],
+    "no-fallbacks": ["outcome-oriented-execution", "migrate-callers-then-delete-legacy-apis"],
+    "root-cause": ["fix-root-causes", "attack-the-premise"],
+    "encode-lessons": ["encode-lessons-in-structure", "build-the-lever"],
+    "owner-attention": ["never-block-on-the-human"],
+    "doors": ["exhaust-the-design-space"],
+    "evidence": [],
+    "small-owned": ["laziness-protocol", "subtract-before-you-add", "minimize-reader-load", "guard-the-context-window"],
+    "isolate": ["separate-before-serializing-shared-state", "make-operations-idempotent"],
+    "cross-review": [],
+    "handoff": [],
+    "design": ["foundational-thinking", "redesign-from-first-principles", "model-the-domain", "boundary-discipline",
+               "type-system-discipline", "experience-first"],
+}
+ORDER = [pid for head, members in CATALOG.items() for pid in (head, *members)]
+GROUP_OF = {pid: head for head, members in CATALOG.items() for pid in (head, *members)}
+FIELDS = ("When", "Action", "Why", "Enforced by")
+INDEX_ENTRY = re.compile(r"^( *)- `([a-z-]+)` (.+)$", re.MULTILINE)
 RELATIVE_LINK = re.compile(r"\]\((?!https?:)([^)#\s]+)")
 CHEF_MODE_MAX_LINES, CHEF_MODE_MAX_BYTES = 90, 12_000
+SECTION_MAX_LINES = 25
+BRIEF_MAX_LINES = 8
 
 
 def declared(path: Path) -> list[str]:
@@ -43,7 +63,7 @@ def declared(path: Path) -> list[str]:
 
 
 def enforced_by_a_control(controls) -> set[str]:
-    """chef-mode names every principle to switch them on; it enforces none, so it cannot vouch for one."""
+    """chef-mode names the 13 group heads to switch them on; it enforces none, so it cannot vouch for one."""
     return {n for path in controls if path != CHEF_MODE for n in declared(path)}
 
 
@@ -52,9 +72,18 @@ def principle_sections() -> dict[str, str]:
     return dict(zip(HEADING.findall(text), re.split(r"^## \d+\. ", text, flags=re.MULTILINE)[1:]))
 
 
-def chef_mode_principles_section() -> str:
+def chef_mode_section(heading: str) -> str:
     text = CHEF_MODE.read_text(encoding="utf-8")
-    match = re.search(r"^## Principles\n(.*?)(?=^## )", text, re.MULTILINE | re.DOTALL)
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    return match.group(1) if match else ""
+
+
+def field(section: str, name: str) -> list[str]:
+    return re.findall(rf"^- \*\*{re.escape(name)}:\*\* (\S.*)$", section, re.MULTILINE)
+
+
+def worker_brief() -> str:
+    match = re.search(r"^ *```\n(.*?)^ *```", chef_mode_section("Working and delegation"), re.MULTILINE | re.DOTALL)
     return match.group(1) if match else ""
 
 
@@ -62,9 +91,26 @@ class Principles(unittest.TestCase):
     def setUp(self):
         self.ids = HEADING.findall((REPO / "PRINCIPLES.md").read_text(encoding="utf-8"))
 
-    def test_principles_parse_with_unique_ids(self):
-        self.assertEqual(len(self.ids), 13, "PRINCIPLES.md headings must read `## N. Title (`id`)`")
-        self.assertEqual(len(self.ids), len(set(self.ids)))
+    def test_principles_parse_with_unique_ids_in_catalog_order(self):
+        self.assertEqual(len(ORDER), 37, "13 group heads plus pstack's 24")
+        self.assertEqual(len(set(ORDER)), len(ORDER))
+        self.assertEqual(self.ids, ORDER, "PRINCIPLES.md has one `## N. Title (`id`)` section per id, each head before its group")
+
+    def test_each_lookup_key_selects_only_its_heading(self):
+        text = (REPO / "PRINCIPLES.md").read_text(encoding="utf-8")
+        for pid in ORDER:
+            with self.subTest(principle=pid):
+                self.assertEqual(text.count(f"(`{pid}`)"), 1, "reserve the lookup key for the heading")
+
+    def test_every_section_stands_alone(self):
+        for pid, section in principle_sections().items():
+            with self.subTest(principle=pid):
+                for name in FIELDS:
+                    self.assertEqual(len(field(section, name)), 1, f"exactly one `- **{name}:**` line")
+                self.assertNotRegex(section, r"\*\*(?:Parent|Includes)\b", "a section carries its own detail, not a pointer to a parent or leaves")
+                self.assertNotIn("](principles/", section, "no per-principle leaf files")
+                self.assertLessEqual(section.rstrip("\n").count("\n") + 1, SECTION_MAX_LINES, "a section stays short enough to read at the moment of use")
+                self.assertEqual([t for t in RELATIVE_LINK.findall(section) if not (REPO / t).exists()], [])
 
     def test_every_control_names_known_principles(self):
         for path in CONTROLS:
@@ -182,20 +228,24 @@ class Principles(unittest.TestCase):
                 self.assertRegex(body, r"`manifest.json`.*recording.*`file`.*`url`.*`sha`.*`viewport`.*`state`.*`rows`.*served-instance verification",
                                  "shots records every manifest field plus served-instance verification")
 
-    def test_chef_mode_names_and_lists_every_principle_and_leaf(self):
-        self.assertEqual(sorted(declared(CHEF_MODE)), sorted(self.ids))
+    def test_chef_mode_index_shows_every_id_and_action_in_13_groups(self):
+        self.assertEqual(sorted(declared(CHEF_MODE)), sorted(CATALOG), "chef-mode switches on the 13 group heads")
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())
-        section = chef_mode_principles_section()
+        section = chef_mode_section("Principles")
         self.assertTrue(section, "chef-mode has no `## Principles` section")
-        self.assertEqual(re.findall(r"^\d+\.\s+\[`([a-z-]+)`\]\(PRINCIPLES\.md#[^)]+\)", section, re.MULTILINE), self.ids)
-        parent_of = {}
-        for line in section.splitlines():
-            m = re.match(r"^\d+\.\s+\[`([a-z-]+)`\]", line)
-            if m:
-                parent_of.update({name: m.group(1) for name in LEAF_LINK.findall(line)})
+        self.assertIn("[PRINCIPLES.md](PRINCIPLES.md)", section, "the index points at the one reference")
+        self.assertNotIn("](principles/", section, "no per-principle leaf files")
+        entries = INDEX_ENTRY.findall(section)
+        self.assertEqual([pid for _, pid, _ in entries], ORDER, "every id once, in catalog order")
+        self.assertEqual([pid for indent, pid, _ in entries if not indent], list(CATALOG), "the 13 heads are top-level entries")
+        head = None
         sections = principle_sections()
-        expected = {name: pid for pid in self.ids for name in LEAF_LINK.findall(sections[pid])}
-        self.assertEqual(parent_of, expected, "chef-mode leaves must match PRINCIPLES.md")
+        for indent, pid, action in entries:
+            with self.subTest(principle=pid):
+                head = head if indent else pid
+                self.assertEqual(GROUP_OF[pid], head, "a nested entry sits under its own group head")
+                self.assertIn(pid, sections, "the index must resolve to a standalone principle")
+                self.assertEqual(field(sections[pid], "Action"), [action], "the visible action is the section's Action")
 
     def test_chef_mode_routes_every_skill_and_stays_short(self):
         text = CHEF_MODE.read_text(encoding="utf-8")
@@ -209,35 +259,85 @@ class Principles(unittest.TestCase):
         self.assertEqual(sorted(skills - routed - set(OWNER_TYPED)), [], "add a row to chef-mode's playbook table")
         self.assertEqual(sorted(set(OWNER_TYPED) - skills), [], "drop a gone skill from OWNER_TYPED")
 
-    def test_chef_mode_symlinks_principles_md_and_leaves(self):
+    def test_chef_mode_links_the_single_reference(self):
         self.assertTrue((REPO / "skills" / "chef-mode" / "PRINCIPLES.md").is_symlink())
         self.assertEqual((REPO / "skills" / "chef-mode" / "PRINCIPLES.md").resolve(), (REPO / "PRINCIPLES.md").resolve())
-        self.assertTrue((REPO / "skills" / "chef-mode" / "principles").is_symlink())
-        self.assertEqual((REPO / "skills" / "chef-mode" / "principles").resolve(), LEAVES.resolve())
+        self.assertFalse(os.path.lexists(REPO / "skills" / "chef-mode" / "principles"), "the leaf symlink is gone")
+        self.assertFalse(os.path.lexists(REPO / "principles"), "the leaves live in PRINCIPLES.md sections")
 
-    def test_all_24_leaves_are_linked_and_well_formed(self):
-        files = sorted(LEAVES.glob("*.md"))
-        self.assertEqual(len(files), 24, "each of pstack's 24 principles gets a leaf in principles/")
-        principles_md = set(LEAF_LINK.findall((REPO / "PRINCIPLES.md").read_text(encoding="utf-8")))
-        self.assertEqual(principles_md, {p.stem for p in files})
-        linked_from = {name: pid for pid, sec in principle_sections().items() for name in LEAF_LINK.findall(sec)}
-        for path in files:
-            with self.subTest(leaf=path.name):
-                text = path.read_text(encoding="utf-8")
-                self.assertTrue(text.startswith("# "))
-                self.assertEqual(PARENT.findall(text), [linked_from.get(path.stem)])
-                self.assertRegex(text, WHEN)
-                self.assertLessEqual(text.count("\n"), 25)
-                self.assertEqual([t for t in RELATIVE_LINK.findall(text) if not (path.parent / t).exists()], [])
+    def test_worker_brief_is_short_and_pastes_no_principles(self):
+        brief = worker_brief()
+        self.assertTrue(brief, "chef-mode carries a fenced worker brief")
+        self.assertLessEqual(brief.count("\n"), BRIEF_MAX_LINES)
+        self.assertNotIn("Principles", brief, "the brief carries the action that applies, not the list")
+        self.assertEqual([pid for pid in ORDER if f"`{pid}`" in brief], [], "no principle ids pasted into the brief")
+        for label, pattern in (
+            ("goal and limits", r"(?m)^ *Goal: .*\| Out of scope: "),
+            ("exact revision and scope", r"(?m)^ *Base SHA: .*Worktree.*Owns"),
+            ("literal project rule and its source", r"(?m)^ *Project rule: .*literal.*source"),
+            ("authority, stopping BLOCKED", r"(?m)^ *Authority: .*BLOCKED on one-way doors, missing approval or missing access"),
+            ("optional risk", r"(?m)^ *Risk: .*only when known"),
+            ("verify is the whole bar", r"(?m)^ *Verify: .*expected outcome.*add no extra gates"),
+            ("report with evidence and gaps", r"(?m)^ *Report: PASS / ISSUES / BLOCKED.*SHA.*measured or inferred evidence.*gaps"),
+        ):
+            with self.subTest(line=label):
+                self.assertRegex(brief, pattern)
+        working = chef_mode_section("Working and delegation")
+        self.assertRegex(working, r"(?i)omit an empty `Risk`", "the risk line is optional")
+        self.assertRegex(working, r"(?i)write the action that applies", "the brief builds the relevant action into its lines")
+
+    def test_chef_mode_keeps_authority_review_budget_and_caps(self):
+        text = CHEF_MODE.read_text(encoding="utf-8")
+        self.assertIn("disable-model-invocation: true", text, "chef-mode stays manual-only")
+        doors = chef_mode_section("Doors and autonomy ladder")
+        for label, pattern in (
+            ("rung from the shared base", r"`git show origin/<base>:AGENTS\.md`\), never from the branch under review"),
+            ("absent rung", r"(?i)absent = `propose`"),
+            ("unreadable rung", r"(?i)unreadable = unknown.*do not merge"),
+            ("outside chef mode", r"Outside chef mode, leave merges to the owner"),
+            ("merge gate", r"`merge`: .*green on the PR head.*verify method passed.*`second-opinion` at `PASS`.*no confirmed P0/P1.*`Pending`"),
+            ("changed head", r"new head needs fresh checks"),
+            ("one-way doors", r"One-way doors and owner-only merges wait for the owner on every rung"),
+            ("never unasked", r"Never deploy to production, publish, or message people without explicit request"),
+            ("broad search", r"round 1 searches broadly"),
+            ("lead admission", r"admit a finding.*material harm.*confirmed P0/P1"),
+            ("round 2", r"(?i)round 2 reruns only those repros"),
+            ("gaps", r"(?i)missing mandatory evidence.*gap.*never upgrade ISSUES, BLOCKED"),
+        ):
+            with self.subTest(doors=label):
+                self.assertRegex(doors, pattern)
+        working = chef_mode_section("Working and delegation")
+        for label, pattern in (
+            ("parallel cap", r"at most 5 subagents in parallel"),
+            ("isolated writers", r"Every editing worker gets its own worktree"),
+            ("models", r"`~/\.config/kitchen/models\.toml`.*session model and say so aloud"),
+            ("independence", r"cannot satisfy required independent review"),
+            ("no polling", r"\*\*No polling:\*\*"),
+            ("batch merge", r"merge branches one at a time"),
+        ):
+            with self.subTest(working=label):
+                self.assertRegex(working, pattern)
+        review = principle_sections()["cross-review"]
+        for pattern in (r"Two rounds per PR", r"material harm", r"audit ledger", r"Never upgrade ISSUES, BLOCKED or missing evidence to PASS"):
+            with self.subTest(cross_review=pattern):
+                self.assertRegex(review, pattern)
 
     def test_every_principle_is_enforced_or_says_rule_only(self):
+        """`rule only` exactly when no control names the id; a grouped principle cites only controls of its group."""
         sections = principle_sections()
         cited = enforced_by_a_control(CONTROLS)
+        declares = {name: set(declared(path)) for path in CONTROLS
+                    for name in (path.parent.name if path.name == "SKILL.md" else path.name,)}
         for pid in self.ids:
             with self.subTest(principle=pid):
-                enforced = re.search(r"^- \*\*Enforced by:\*\* (.+)$", sections[pid], re.MULTILINE)
+                enforced = field(sections[pid], "Enforced by")
                 self.assertTrue(enforced, "no `Enforced by:` line")
-                self.assertTrue(pid in cited or enforced.group(1).startswith("rule only"))
+                rule_only = enforced[0].startswith("rule only")
+                self.assertNotEqual(pid in cited, rule_only, "say `rule only` when, and only when, no control names this id")
+                if pid not in CATALOG:
+                    named = [n for n in NAME.findall(enforced[0]) if n in declares]
+                    self.assertEqual([n for n in named if not declares[n] & {pid, GROUP_OF[pid]}], [],
+                                     "a named control must name this principle or its group head")
 
 
 if __name__ == "__main__":

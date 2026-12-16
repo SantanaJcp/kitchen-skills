@@ -75,6 +75,22 @@ class InstallTests(KitchenFixture):
         self.assertFalse((self.home / ".claude" / "CLAUDE.md").exists())
         self.assertFalse((self.home / ".codex" / "AGENTS.md").exists())
 
+    def test_installed_chef_and_reviewer_reach_the_same_standalone_principles(self):
+        source = KITCHEN.parent.parent
+        catalog = self.repo / "PRINCIPLES.md"
+        shutil.copy(source / catalog.name, catalog)
+        for name in ("chef-mode", "second-opinion"):
+            shutil.copytree(source / "skills" / name, self.repo / "skills" / name, symlinks=True)
+        result = self.kitchen("install")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for host in (".claude", ".agents", ".gemini/config"):
+            with self.subTest(host=host):
+                skills = self.home / host / "skills"
+                index = skills / "chef-mode" / "PRINCIPLES.md"
+                self.assertTrue(index.samefile(catalog))
+                self.assertTrue((skills / "second-opinion" / ".." / "chef-mode" / index.name).samefile(index))
+                self.assertEqual(index.read_text(encoding="utf-8").count("\n## "), 37)
+
     def test_install_refuses_unmanaged_paths_and_backup_moves_them(self):
         self.add_skill("alpha")
         self.add_skill("beta")

@@ -6,7 +6,7 @@ Copy these steps into your todo list.
 
 ## 0. Where
 
-You need the kitchen on this machine: `kitchen` on PATH and this playbook's starting points next to it. Without it, install it first (the README's one-line prompt), or stop BLOCKED and say so.
+You need the kitchen on this machine: `kitchen` on PATH and this playbook's starting points next to it. If it is missing, follow the Install section in the [README](../../../README.md) with approval or report BLOCKED.
 
 Work in a worktree on a new branch `kitchen/init` from the shared base: in T3 Code `t3_thread_launch` with a worktree `workspaceStrategy`, elsewhere `git worktree add -b kitchen/init <path> origin/<base>`. Never in the owner's checkout. Unknown base: ask; never guess.
 
