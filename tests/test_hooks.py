@@ -200,6 +200,24 @@ class GuardEdgeTests(HookFixture):
             self.assertEqual([(p.pattern, p.flags) for p in guard.private_terms()],
                              [(p.pattern, p.flags) for p in common.private_terms()])
 
+    def test_checkout_of_a_worktree_path_and_clean_under_repo_config_discard_work(self):
+        repo = self.repo("feat/x")
+        (repo / "notes.txt").write_text("uncommitted\n")
+        (repo / "src").mkdir()
+        for cmd in ("git checkout notes.txt", "git checkout src", "cd src && git checkout ../notes.txt"):
+            with self.subTest(cmd):
+                res = self.run_hook(GUARD, self.payload(cmd, repo))
+                self.assertEqual(res.returncode, 2, res.stderr)
+                self.assertIn("is a path in the worktree", res.stderr)
+        subprocess.run(["git", "-C", str(repo), "branch", "src"], check=True, env=clean_env(), capture_output=True)
+        self.assertEqual(self.run_hook(GUARD, self.payload("git checkout src", repo)).returncode, 0)
+
+        self.assertEqual(self.run_hook(GUARD, self.payload("git clean -d", repo)).returncode, 0)
+        subprocess.run(["git", "-C", str(repo), "config", "clean.requireForce", "false"], check=True, env=clean_env())
+        res = self.run_hook(GUARD, self.payload("git clean -d", repo))
+        self.assertEqual(res.returncode, 2, res.stderr)
+        self.assertIn("git clean -n", res.stderr)
+
     def test_codex_argv_non_shell_and_unreadable_payloads(self):
         argv_payload = {"cwd": str(self.home), "hook_event_name": "PreToolUse", "tool_name": "Bash",
                         "tool_input": {"command": ["bash", "-lc", "git push origin dev"]}}

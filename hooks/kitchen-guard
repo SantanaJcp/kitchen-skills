@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for Bash calls: one process, four rules.
+"""PreToolUse guard for Bash calls: one process, five rules.
 
   (a) git commit --no-verify / -n, --no-verify on hooked git commands, and core.hooksPath overrides;
   (b) recursive rm outside temp/scratch dirs (including per-user agent CLI scratch dirs like claude-<uid>);
   (c) git push to shared/protected branches (dev, main, master, and ~/.config/kitchen/shared-branches.txt);
-  (d) private-terms denylist on text published from a kitchen checkout (git commit, gh pr/issue create|edit|comment|review|merge).
+  (d) private-terms denylist on text published from a kitchen checkout (git commit, gh pr/issue create|edit|comment|review|merge);
+  (e) git commands that discard uncommitted work: reset --hard, clean -f, checkout of paths or -f, switch -f/--discard-changes,
+      restore of the worktree, stash drop/clear.
 
 Fails closed (exit 2) when the payload cannot be read or a command mentioning git/rm/gh cannot be split.
 Known limits (see tests/corpus/hooks/cases.json): eval, nested $(...), xargs, find -exec, ANSI-C escapes ($'...'),
 git aliases, scripts in files, and commands piped into a shell.
 Principles: `prove` (repo hooks run on every commit), `doors` (no shared-branch push, no recursive rm outside temp,
-no private terms published from kitchen), `no-fallbacks` (fail closed on unreadable input or unparseable guarded
+no private terms published from kitchen, no discarding uncommitted work), `no-fallbacks` (fail closed on unreadable input or unparseable guarded
 commands), `encode-lessons` (rules encoded as one fast guard)."""
 from __future__ import annotations
 
@@ -57,6 +59,8 @@ NO_VERIFY_ADVICE = ("Run it without that option. If a hook fails, fix what it re
                     "shows the same failures); if the hook itself is broken, stop and tell the owner instead of skipping it.")
 PUSH_ADVICE = ("Push your own branch instead (`git push -u origin <your-branch>`) and open a pull request. "
                "Shared branches change only on the owner's explicit request, and then the owner runs the push.")
+DISCARD_ADVICE = ("Keep the work instead: commit it, or stash it (`git stash push -u -m <why>`, undone with `git stash pop`). "
+                  "If it really must go, stop and ask the owner to run the command by hand.")
 PUSH_BY_HAND = ("If this push is meant and safe, write the remote and branch literally (`git push origin <your-branch>`), "
                 "or ask the owner to run it by hand.")
 
@@ -718,6 +722,105 @@ def check_shared_push(call: GitCall) -> list[str]:
     return [f"{r} {PUSH_ADVICE}" for r in _refspec_reasons(call, refspecs, deleting, patterns)]
 
 
+# ---------------------------------------------------------------- rule (e): commands that discard uncommitted work
+
+def _scan_options(args: list[str], value_shorts: str = "", value_longs: tuple[str, ...] = ()) -> tuple[list[str], set[str], list[str], list[str]]:
+    """(long option names, short option letters, positionals before `--`, words after `--`)."""
+    longs, shorts, positionals, i = [], set(), [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            return longs, shorts, positionals, args[i + 1:]
+        if a.startswith("--"):
+            name = a.split("=", 1)[0]
+            longs.append(name)
+            if "=" not in a and any(_abbreviates(name, full) for full in value_longs):
+                i += 1
+        elif a.startswith("-") and len(a) > 1:
+            for k, ch in enumerate(a[1:]):
+                shorts.add(ch)
+                if ch in value_shorts:
+                    if k == len(a) - 2:
+                        i += 1
+                    break
+        else:
+            positionals.append(a)
+        i += 1
+    return longs, shorts, positionals, []
+
+
+def _has_long(longs: list[str], full: str) -> bool:
+    return any(_abbreviates(name, full) for name in longs)
+
+
+def _checkout_names_paths(call: GitCall, target: str) -> str | None:
+    """Why `git checkout <target>` would overwrite files rather than switch branches, or None when it names a commit."""
+    if _is_dynamic(target):
+        return f"cannot tell whether `{target}` is a branch or a path: it is a variable or command output. Write it literally."
+    if target in (".", "*") or target.startswith((":/", ":(")) or any(c in target for c in "*?["):
+        return f"`{target}` is a pathspec."
+    if call.cwd is None:
+        return (f"the working directory is unknown after `cd`, so whether `{target}` is a branch or a path cannot be checked. "
+                "Write the directory literally (`git -C <repo> checkout <branch>`).")
+    if run_git(call, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}") is not None:
+        return None
+    path = _join_path(call.cwd, target)
+    if path and os.path.lexists(path):
+        return f"`{target}` is a path in the worktree, not a branch or commit."
+    return None
+
+
+def check_discard(call: GitCall) -> list[str]:
+    if call.sub == "reset":
+        longs, _, _, _ = _scan_options(call.args)
+        if _has_long(longs, "--hard"):
+            return ["`git reset --hard` throws away every uncommitted change in the index and the worktree, for good. To move "
+                    "the branch and keep the edits, use `git reset --keep <commit>`, which refuses instead of discarding. "
+                    + DISCARD_ADVICE]
+    elif call.sub == "clean":
+        longs, shorts, _, _ = _scan_options(call.args, "e", ("--exclude",))
+        if "n" in shorts or _has_long(longs, "--dry-run"):
+            return []
+        forced = "f" in shorts or _has_long(longs, "--force")
+        if not forced:
+            keys = [k for k, _ in call.config if k in ("<unknown>", "clean.requireforce")]
+            forced = bool(keys) or run_git(call, "config", "--bool", "--get", "clean.requireForce") == "false"
+        if forced:
+            return ["`git clean -f` deletes untracked files for good: git never stored them, so it cannot bring them back. "
+                    "List them with `git clean -n`, then move what must go to the Trash (`trash <path>`). " + DISCARD_ADVICE]
+    elif call.sub == "checkout":
+        longs, shorts, positionals, paths = _scan_options(call.args, "bB", ("--orphan", "--conflict", "--pathspec-from-file"))
+        why = None
+        if "f" in shorts or _has_long(longs, "--force"):
+            why = "`git checkout -f` throws away uncommitted edits while it switches."
+        elif paths or _has_long(longs, "--pathspec-from-file") or len(positionals) > 1:
+            why = "`git checkout` with paths overwrites the uncommitted edits in those files, for good."
+        elif positionals:
+            path_reason = _checkout_names_paths(call, positionals[0])
+            if path_reason:
+                why = f"`git checkout {positionals[0]}` would overwrite uncommitted edits: {path_reason}"
+        if why:
+            return [f"{why} To unstage, use `git restore --staged <paths>`; to switch branches, `git switch <branch>`. "
+                    + DISCARD_ADVICE]
+    elif call.sub == "switch":
+        longs, shorts, _, _ = _scan_options(call.args, "cC", ("--create", "--force-create", "--orphan", "--conflict"))
+        if "f" in shorts or _has_long(longs, "--force") or _has_long(longs, "--discard-changes"):
+            return ["`git switch --discard-changes` (or -f) throws away uncommitted edits while it switches. " + DISCARD_ADVICE]
+    elif call.sub == "restore":
+        longs, shorts, _, _ = _scan_options(call.args, "s", ("--source", "--pathspec-from-file", "--conflict"))
+        staged = "S" in shorts or _has_long(longs, "--staged")
+        worktree = "W" in shorts or _has_long(longs, "--worktree")
+        if worktree or not staged:
+            return ["`git restore` without `--staged` overwrites the uncommitted edits in those files, for good; "
+                    "`git restore --staged <paths>` only unstages them. " + DISCARD_ADVICE]
+    elif call.sub == "stash":
+        _, _, positionals, _ = _scan_options(call.args)
+        if positionals and positionals[0] in ("drop", "clear"):
+            return [f"`git stash {positionals[0]}` deletes stashed work, often its only copy. Leave the stash where it is, "
+                    "or apply it (`git stash apply`) and ask the owner before dropping anything."]
+    return []
+
+
 # ---------------------------------------------------------------- rule (d): private denylist in kitchen repo
 
 def denylist_path() -> str:
@@ -875,6 +978,7 @@ def check(cmds: list[Cmd], raw: str) -> list[str]:
             if call:
                 reasons += check_no_verify(call)
                 reasons += check_shared_push(call)
+                reasons += check_discard(call)
         elif cmd.name == "rm":
             reasons += check_recursive_rm(cmd)
     reasons += check_private_publish(cmds, raw)
