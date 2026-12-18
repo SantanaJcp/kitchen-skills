@@ -120,7 +120,7 @@ tier = "standard"
 - `denylist.txt`: private terms (one per line) blocked in this public repo by `kitchen check` and `kitchen-guard`.
 - `shared-branches.txt` (optional): extra branch names or globs protected by `kitchen-guard`.
 - `retro-sources.txt` (optional): extra local paths or `ssh <host> [user]` sources for `kitchen retro`.
-- `automation/<project>.env`: project config for `automation/bin/nightly-guard`.
+- `automation/<project>.env`: where and how `automation/bin/nightly-guard` runs a project (repo, branch, PATH, Docker, cleanup); what it runs is the project's `bin/check nightly` plus its `.kitchen/nightly-steps`.
 
 ## Skills
 

@@ -9,6 +9,8 @@ One entry per decision: date, decision, scope, when to revisit. `- [ ]` marks a 
 
 ## Decided
 
+- 2026-12-17. **The nightly runs the project's `bin/check nightly`, then the steps the project declares in `.kitchen/nightly-steps`.** The scheduled job used to run a step list kept in the machine config, which drifted from the project's own nightly tier: a project added frontends, a UI layout guard and a feature map to `bin/check nightly`, and the scheduled run never ran them. Now the project's repository says what a night runs, at the commit under test; the machine config says only where and how (repo, branch, PATH, Docker, exported ports, cleanup). A config that still sets `GUARD_STEPS` is a `config` failure, not a silent second list. The record keeps `steps` and adds `check_steps`, read from bin/check's `bin/check: <name> ok (Ns)` lines. Scope: `automation/bin/nightly-guard`, `automation/lib/record.py`. Revisit if a project needs per-step timeouts for its extras.
+
 - 2026-12-15. **Show each action where agents decide.** The 24 former leaves keep their IDs as independent principles. Chef mode groups all 37 actions by topic and passes the relevant constraint and check to a worker. The compact hook carries the 13 group actions for projects without a local install. Revisit if workers miss constraints or the shorter brief needs repeated clarification.
 - 2026-12-15. **Filter at review triage.** In a replay, asking reviewers to report less hid a verifier that accepted a malformed path. Keep all three lenses. The lead checks material impact before asking for fixes and tracks mandatory evidence separately. Keep the two-round budget. Revisit against missed defects, unnecessary fixes and the time to verify each finding.
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Nightly guard: sync a dedicated clone, run the project's nightly steps with a timeout and a lock,
-# write one JSON line, open/comment one GitHub issue while red and close it when green, and notify on exceptions.
+# Nightly guard: sync a dedicated clone, run the project's own `bin/check nightly` and then the extra steps the project
+# declares in .kitchen/nightly-steps, each with a timeout, under a lock; write one JSON line, open/comment one GitHub issue
+# while red and close it when green, and notify on exceptions.
 # Principles: `prove`, `truthful-state` (never green without steps), `owner-attention` (one issue while red,
-# closed when green), `isolate` (dedicated clone, project lock).
+# closed when green), `isolate` (dedicated clone, project lock), `no-fallbacks` (a project without a nightly tier, or a
+# machine config that still lists its own steps, is a config failure, never a silent substitute).
 # Usage: nightly-guard <project>
-# Trial run (neither recorded nor reported): GUARD_ONLY="build,tests" nightly-guard <project>
+# Trial run (neither recorded nor reported): GUARD_ONLY="nightly,<extra-step>" nightly-guard <project>
 source "$(dirname "$0")/../lib/common.sh" "$1"
 
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
@@ -21,6 +23,8 @@ FAILED_LOG=""
 STARTED=0
 SHA=""
 CLEANUP="skipped"
+EXTRA_STEPS_FILE=".kitchen/nightly-steps"
+CHECK_LOG=""
 DONE_NAMES=()
 DONE_SECONDS=()
 DONE_STATUS=()
@@ -83,7 +87,7 @@ finish() {
       red|incomplete) notify "kitchen nightly: $PROJECT $VERDICT" "failed: ${FAILED:-unknown} on ${SHA:0:8} (run $RUN_ID)" ||
         warn "not notified: see the log" ;;
     esac
-    record_nightly "$VERDICT" "$FAILED" "$CLEANUP" "$SHA" "$RUN_ID" "$RUN_LOG" "$STARTED_AT" "$(step_lines)" \
+    record_nightly ${CHECK_LOG:+--check-log "$CHECK_LOG"} "$VERDICT" "$FAILED" "$CLEANUP" "$SHA" "$RUN_ID" "$RUN_LOG" "$STARTED_AT" "$(step_lines)" \
       ${WARNINGS[@]+"${WARNINGS[@]}"} || log "FAILED to write the nightly record $NIGHTLY_RECORD"
   fi
   find "$LOG_DIR" -name 'guard-*' -mtime +30 -delete
@@ -113,6 +117,18 @@ if [ -z "$TRIAL" ]; then
   record_nightly running "" "$CLEANUP" "" "$RUN_ID" "$RUN_LOG" "$STARTED_AT" ""
 fi
 
+config_failure() { # message
+  FAILED="config"
+  log "$1"
+  warn "config: ${1:0:200}"
+  exit 2
+}
+
+PHASE="config"
+if declare -p GUARD_STEPS >/dev/null 2>&1; then
+  config_failure "GUARD_STEPS in $CONFIG is no longer read: the nightly runs the project's bin/check nightly, then the steps the project declares in $EXTRA_STEPS_FILE. Move any step bin/check nightly lacks there (or into bin/check), then delete GUARD_STEPS."
+fi
+
 PHASE="sync"
 sync_clone
 cd "$CLONE_DIR"
@@ -128,21 +144,37 @@ if [ "${NEEDS_DOCKER:-0}" = 1 ] && ! docker_ready; then
   exit 1
 fi
 
-bad_steps="$(malformed_steps ${GUARD_STEPS[@]+"${GUARD_STEPS[@]}"})"
-if [ -n "$bad_steps" ]; then
-  PHASE="config"
-  FAILED="config"
-  log "GUARD_STEPS has a step that is not name|command with both parts: $(printf '%s' "$bad_steps" | tr '\n' ';') in $CONFIG"
-  warn "malformed guard step"
-  exit 2
+PHASE="config"
+[ -x bin/check ] || config_failure "the project has no executable bin/check at ${SHA:0:12}: the nightly runs \`bin/check nightly\`"
+tiers="$(bounded 60 bin/check --list 2>&1)" || config_failure "bin/check --list failed at ${SHA:0:12}: ${tiers:0:300}"
+grep -qx nightly <<<"$tiers" || config_failure "bin/check --list does not list a nightly tier at ${SHA:0:12}"
+STEPS=("nightly|bin/check nightly")
+if [ -f "$EXTRA_STEPS_FILE" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    if [ -z "$trimmed" ] || [ "${trimmed:0:1}" = "#" ]; then continue; fi
+    STEPS+=("$trimmed")
+  done < "$EXTRA_STEPS_FILE"
 fi
+bad_steps="$(malformed_steps "${STEPS[@]}")"
+[ -z "$bad_steps" ] || config_failure "$EXTRA_STEPS_FILE has a step that is not name|command with both parts: $(printf '%s' "$bad_steps" | tr '\n' ';')"
+seen=","
+for entry in "${STEPS[@]}"; do
+  name="${entry%%|*}"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+    config_failure "$EXTRA_STEPS_FILE names a step '$name': use letters, digits, '.', '_' and '-'"
+  [[ "$seen" != *",$name,"* ]] || config_failure "$EXTRA_STEPS_FILE names the step '$name' twice (nightly is bin/check's)"
+  seen="$seen$name,"
+done
+log "steps: $(printf '%s ' "${STEPS[@]%%|*}")"
 
 verdict="green"
 ran=0
-for entry in ${GUARD_STEPS[@]+"${GUARD_STEPS[@]}"}; do
+for entry in "${STEPS[@]}"; do
   name="${entry%%|*}"; cmd="${entry#*|}"
   if [ -n "$TRIAL" ] && [[ ",$TRIAL," != *",$name,"* ]]; then continue; fi
   step_log="$LOG_DIR/guard-$RUN_ID-$name.log"
+  [ "$name" != nightly ] || CHECK_LOG="$step_log"
   PHASE="$name"
   STARTED=1
   ran=$((ran + 1))
@@ -170,10 +202,6 @@ for entry in ${GUARD_STEPS[@]+"${GUARD_STEPS[@]}"}; do
 done
 
 if [ "$ran" = 0 ]; then
-  PHASE="config"
-  FAILED="config"
-  log "no guard step ran: GUARD_STEPS is empty or unset${TRIAL:+, or GUARD_ONLY=$TRIAL names none of its steps} in $CONFIG"
-  warn "no guard step configured"
-  exit 2
+  config_failure "no guard step ran: GUARD_ONLY=$TRIAL names none of the steps ($(printf '%s ' "${STEPS[@]%%|*}"))"
 fi
 VERDICT="$verdict"
