@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for Bash calls: one process, five rules.
+"""PreToolUse guard for Bash calls: one process, six rules.
 
   (a) git commit --no-verify / -n, --no-verify on hooked git commands, and core.hooksPath overrides;
   (b) recursive rm outside temp/scratch dirs (including per-user agent CLI scratch dirs like claude-<uid>);
   (c) git push to shared/protected branches (dev, main, master, and ~/.config/kitchen/shared-branches.txt);
   (d) private-terms denylist on text published from a kitchen checkout (git commit, gh pr/issue create|edit|comment|review|merge);
   (e) git commands that discard uncommitted work: reset --hard, clean -f, checkout of paths or -f, switch -f/--discard-changes,
-      restore of the worktree, stash drop/clear.
+      restore of the worktree, stash drop/clear;
+  (f) AI attribution (a Co-Authored-By trailer naming an AI, a "Generated with [Claude Code]" footer) in text published
+      by git commit or gh pr/issue from a project that commits `.kitchen/no-ai-attribution`.
 
 Fails closed (exit 2) when the payload cannot be read or a command mentioning git/rm/gh cannot be split.
 Known limits (see tests/corpus/hooks/cases.json): eval, nested $(...), xargs, find -exec, ANSI-C escapes ($'...'),
-git aliases, scripts in files, and commands piped into a shell.
+git aliases, scripts in files, commands piped into a shell, worktree-overwriting plumbing (checkout-index, read-tree),
+and text published through `gh api`.
 Principles: `prove` (repo hooks run on every commit), `doors` (no shared-branch push, no recursive rm outside temp,
-no private terms published from kitchen, no discarding uncommitted work), `no-fallbacks` (fail closed on unreadable input or unparseable guarded
-commands), `encode-lessons` (rules encoded as one fast guard)."""
+no private terms published from kitchen, no discarding uncommitted work, no AI attribution where a project forbids it),
+`no-fallbacks` (fail closed on unreadable input or unparseable guarded commands), `encode-lessons` (rules encoded as one
+fast guard)."""
 from __future__ import annotations
 
 import errno
@@ -45,6 +49,10 @@ INHERITED_GIT_CONFIG = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG
 DEFAULT_SHARED = ("dev", "main", "master")
 GH_PUBLISH = {"pr": {"create", "new", "edit", "comment", "review", "merge"}, "issue": {"create", "new", "edit", "comment"}}
 KITCHEN_MARKERS = (("bin", "kitchen"), ("lib", "kitchen", "common.py"))
+NO_AI_ATTRIBUTION = (".kitchen", "no-ai-attribution")
+AI_NAMES = r"\b(?:claude|anthropic|openai|chatgpt|codex|copilot|gemini|cursor|aider|gpt-?\d[\w.]*)\b"
+AI_ATTRIBUTION = (re.compile(rf"^[ \t]*co-authored-by[ \t]*:.*{AI_NAMES}.*$", re.IGNORECASE | re.MULTILINE),
+                  re.compile(r"^.*(?:generated with \[?claude code|\U0001F916[ \t]*generated with).*$", re.IGNORECASE | re.MULTILINE))
 MAX_BODY_BYTES = 1 << 20
 MAX_DEPTH = 6
 
@@ -931,24 +939,12 @@ def _publish_target(cmd: Cmd) -> tuple[str, list[str], str | None, str | None] |
     return None
 
 
-def check_private_publish(cmds: list[Cmd], raw: str) -> list[str]:
-    mine = []
-    for cmd in cmds:
-        pub = _publish_target(cmd)
-        if pub and _is_kitchen(pub[3]):
-            mine.append((cmd, *pub))
-    if not mine:
-        return []
-    try:
-        patterns = private_terms()
-    except (OSError, UnicodeError, KeyError) as error:
-        return [f"cannot read the private denylist ({type(error).__name__}: {error}), so the text this command publishes in "
-                "the public kitchen repo cannot be checked. Fix the file (`kitchen check` reads it too), then run the command again."]
-    if not patterns:
-        return []
+def _published_texts(mine: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    """The command line, each argument on its own, and every file or stdin the publishing commands read their text from."""
     texts = [raw]
     for cmd, _, file_args, pub_cwd, _ in mine:
         texts.append(" ".join(cmd.argv))
+        texts += cmd.argv[1:]
         for f in file_args:
             texts.append(_read_file(f, pub_cwd))
         for f in cmd.stdin_files:
@@ -959,13 +955,50 @@ def check_private_publish(cmds: list[Cmd], raw: str) -> list[str]:
                     for a in other.argv[1:]:
                         if not a.startswith("-"):
                             texts.append(_read_file(a, other.cwd))
+    return texts
+
+
+def _labels(mine: list[tuple]) -> str:
+    return ", ".join(dict.fromkeys(f"`{m[1]}`" for m in mine))
+
+
+def check_private_publish(targets: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    mine = [t for t in targets if _is_kitchen(t[4])]
+    if not mine:
+        return []
+    try:
+        patterns = private_terms()
+    except (OSError, UnicodeError, KeyError) as error:
+        return [f"cannot read the private denylist ({type(error).__name__}: {error}), so the text this command publishes in "
+                "the public kitchen repo cannot be checked. Fix the file (`kitchen check` reads it too), then run the command again."]
+    if not patterns:
+        return []
+    texts = _published_texts(mine, cmds, raw)
     found = list(dict.fromkeys(m.group(0) for p in patterns for t in texts for m in [p.search(t)] if m))
     if not found:
         return []
-    labels = ", ".join(dict.fromkeys(f"`{m[1]}`" for m in mine))
     terms = ", ".join(f"`{t}`" for t in found)
-    return [f"the text {labels} publishes holds {terms}, from the private denylist, and the kitchen repo is public. "
+    return [f"the text {_labels(mine)} publishes holds {terms}, from the private denylist, and the kitchen repo is public. "
             "Remove it from the text, then run the command again."]
+
+
+# ---------------------------------------------------------------- rule (f): AI attribution, where the project forbids it
+
+def _forbids_ai_attribution(toplevel: str | None) -> bool:
+    return bool(toplevel) and os.path.isfile(os.path.join(toplevel, *NO_AI_ATTRIBUTION))
+
+
+def check_ai_attribution(targets: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    mine = [t for t in targets if _forbids_ai_attribution(t[4])]
+    if not mine:
+        return []
+    found = list(dict.fromkeys(m.group(0).strip() for t in _published_texts(mine, cmds, raw)
+                               for p in AI_ATTRIBUTION for m in [p.search(t)] if m))
+    if not found:
+        return []
+    lines = ", ".join(f"`{f[:80]}`" for f in found)
+    return [f"the text {_labels(mine)} publishes carries AI attribution ({lines}), and this project forbids it "
+            f"(`{'/'.join(NO_AI_ATTRIBUTION)}`). Remove those lines, then run the command again."]
 
 
 # ---------------------------------------------------------------- entry point
@@ -981,7 +1014,9 @@ def check(cmds: list[Cmd], raw: str) -> list[str]:
                 reasons += check_discard(call)
         elif cmd.name == "rm":
             reasons += check_recursive_rm(cmd)
-    reasons += check_private_publish(cmds, raw)
+    targets = [(cmd, *pub) for cmd in cmds for pub in [_publish_target(cmd)] if pub]
+    reasons += check_private_publish(targets, cmds, raw)
+    reasons += check_ai_attribution(targets, cmds, raw)
     return reasons
 
 
