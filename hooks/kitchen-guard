@@ -145,6 +145,8 @@ def _tokenize(text: str) -> list[str]:
     stripped = _strip_heredocs(text).replace("\\\n", " ")
     lexer = shlex.shlex(stripped, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace = " \t\r"
+    # Words end only at whitespace and operators, as in a shell: `HEAD:feat/x` and `A=a,b` stay one word.
+    lexer.whitespace_split = True
     try:
         return list(lexer)
     except ValueError as error:
