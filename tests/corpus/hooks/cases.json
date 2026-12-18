@@ -117,6 +117,7 @@
     {"id": "discard-allow-restore-staged", "kind": "negative", "command": "git restore --staged src/app.py", "expect": "allow"},
     {"id": "discard-allow-restore-S", "kind": "negative", "command": "git restore -S .", "expect": "allow"},
     {"id": "discard-allow-stash-push-pop", "kind": "negative", "command": "git stash push -u -m wip && git stash pop", "expect": "allow"},
+    {"id": "discard-allow-stash-message-drop", "kind": "negative", "command": "git stash -u -m drop", "expect": "allow"},
     {"id": "discard-allow-stash-list", "kind": "negative", "command": "git stash list", "expect": "allow"},
     {"id": "discard-allow-quoted-text", "kind": "negative", "command": "echo \"never run git reset --hard\"", "expect": "allow"},
     {"id": "limit-discard-alias", "kind": "known-limit", "command": "git -c alias.wipe='reset --hard' wipe", "expect": "allow", "limit": "git aliases, including ones set with -c alias.*, are not resolved"},

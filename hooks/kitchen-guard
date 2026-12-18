@@ -822,7 +822,7 @@ def check_discard(call: GitCall) -> list[str]:
             return ["`git restore` without `--staged` overwrites the uncommitted edits in those files, for good; "
                     "`git restore --staged <paths>` only unstages them. " + DISCARD_ADVICE]
     elif call.sub == "stash":
-        _, _, positionals, _ = _scan_options(call.args)
+        _, _, positionals, _ = _scan_options(call.args, "m", ("--message", "--pathspec-from-file"))
         if positionals and positionals[0] in ("drop", "clear"):
             return [f"`git stash {positionals[0]}` deletes stashed work, often its only copy. Leave the stash where it is, "
                     "or apply it (`git stash apply`) and ask the owner before dropping anything."]
