@@ -78,6 +78,13 @@ class HookFixture(unittest.TestCase):
                 (path / rel).write_text("")
         return path
 
+    def no_ai_attribution_repo(self):
+        path = self.repo("feat/attribution")
+        marker = path / ".kitchen" / "no-ai-attribution"
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text("# kitchen-guard refuses AI attribution in commits and gh pr/issue text from this repo\n")
+        return path
+
     def env(self, **extra):
         return clean_env(**{"HOME": str(self.home), "TMPDIR": str(self.tmpdir), "KITCHEN_CONFIG": str(self.config),
                             "KITCHEN_DENYLIST": str(self.denylist), **extra})
@@ -97,6 +104,8 @@ class HookFixture(unittest.TestCase):
             return self.tmpdir
         if case.get("cwd") == "kitchen":
             return self.kitchen_checkout()
+        if case.get("cwd") == "no-ai-attribution":
+            return self.no_ai_attribution_repo()
         return self.repo(case.get("branch", defaults["branch"]), case.get("upstream"), case.get("push_default"), case.get("push_config"))
 
 
@@ -199,6 +208,37 @@ class GuardEdgeTests(HookFixture):
         with mock.patch.dict(os.environ, {"KITCHEN_DENYLIST": str(denylist)}):
             self.assertEqual([(p.pattern, p.flags) for p in guard.private_terms()],
                              [(p.pattern, p.flags) for p in common.private_terms()])
+
+    def test_checkout_of_a_worktree_path_and_clean_under_repo_config_discard_work(self):
+        repo = self.repo("feat/x")
+        (repo / "notes.txt").write_text("uncommitted\n")
+        (repo / "src").mkdir()
+        for cmd in ("git checkout notes.txt", "git checkout src", "cd src && git checkout ../notes.txt"):
+            with self.subTest(cmd):
+                res = self.run_hook(GUARD, self.payload(cmd, repo))
+                self.assertEqual(res.returncode, 2, res.stderr)
+                self.assertIn("is a path in the worktree", res.stderr)
+        subprocess.run(["git", "-C", str(repo), "branch", "src"], check=True, env=clean_env(), capture_output=True)
+        self.assertEqual(self.run_hook(GUARD, self.payload("git checkout src", repo)).returncode, 0)
+
+        self.assertEqual(self.run_hook(GUARD, self.payload("git clean -d", repo)).returncode, 0)
+        subprocess.run(["git", "-C", str(repo), "config", "clean.requireForce", "false"], check=True, env=clean_env())
+        res = self.run_hook(GUARD, self.payload("git clean -d", repo))
+        self.assertEqual(res.returncode, 2, res.stderr)
+        self.assertIn("git clean -n", res.stderr)
+
+    def test_ai_attribution_is_read_from_body_files_and_stdin_where_the_project_forbids_it(self):
+        repo = self.no_ai_attribution_repo()
+        (repo / "pr.md").write_text("Adds a guard.\n\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n")
+        (repo / "msg.txt").write_text("feat: add guard\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n")
+        for cmd in ("gh pr create --title x --body-file pr.md", "gh issue create -t x -F pr.md", "git commit -F msg.txt",
+                    "gh pr create --title x --body-file - < pr.md", "cat msg.txt | git commit -F -"):
+            with self.subTest(cmd):
+                res = self.run_hook(GUARD, self.payload(cmd, repo))
+                self.assertEqual(res.returncode, 2, res.stderr)
+                self.assertIn("carries AI attribution", res.stderr)
+        (repo / "pr.md").write_text("Adds a guard. Verified with bin/check integrate.\n")
+        self.assertEqual(self.run_hook(GUARD, self.payload("gh pr create --title x --body-file pr.md", repo)).returncode, 0)
 
     def test_codex_argv_non_shell_and_unreadable_payloads(self):
         argv_payload = {"cwd": str(self.home), "hook_event_name": "PreToolUse", "tool_name": "Bash",

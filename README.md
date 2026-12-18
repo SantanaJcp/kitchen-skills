@@ -50,7 +50,9 @@ Per-project hooks installed with `kitchen guards <repo>` (into `.kitchen/hooks/`
   1. `git commit --no-verify` / `-n`, `--no-verify` on hooked git commands, and `core.hooksPath` overrides;
   2. recursive `rm` outside temp/scratch dirs (including per-user agent CLI scratch dirs like `claude-<uid>`);
   3. `git push` to `dev`, `main`, `master`, or patterns in `~/.config/kitchen/shared-branches.txt`;
-  4. private denylist terms (`~/.config/kitchen/denylist.txt`) in text published from a kitchen checkout.
+  4. private denylist terms (`~/.config/kitchen/denylist.txt`) in text published from a kitchen checkout;
+  5. git commands that discard uncommitted work: `reset --hard`, `clean -f`, `checkout` of paths or `-f`, `switch --discard-changes`, `restore` of the worktree, `stash drop`/`clear`;
+  6. AI attribution (`Co-Authored-By:` naming an AI, "Generated with [Claude Code]") in `git commit` and `gh pr/issue` text, in a project that commits `.kitchen/no-ai-attribution`.
   Fails closed (exit 2) on unreadable input or an unparseable command touching `git`, `rm`, or `gh`. See `hooks/README.md` and `tests/corpus/hooks/cases.json` for known limits.
 - `chef-mode-after-compact`: on `SessionStart` (`compact`), prints the 13 group actions and asks agents already in chef mode to re-read the full index. It grants no authority.
 
@@ -118,7 +120,7 @@ tier = "standard"
 - `denylist.txt`: private terms (one per line) blocked in this public repo by `kitchen check` and `kitchen-guard`.
 - `shared-branches.txt` (optional): extra branch names or globs protected by `kitchen-guard`.
 - `retro-sources.txt` (optional): extra local paths or `ssh <host> [user]` sources for `kitchen retro`.
-- `automation/<project>.env`: project config for `automation/bin/nightly-guard`.
+- `automation/<project>.env`: where and how `automation/bin/nightly-guard` runs a project (repo, branch, PATH, Docker, cleanup); what it runs is the project's `bin/check nightly` plus its `.kitchen/nightly-steps`.
 
 ## Skills
 

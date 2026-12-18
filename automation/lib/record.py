@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Nightly guard history: one JSON line per run, rewritten in place by run_id.
 
-  record.py <file> write <status> <failed_step> <cleanup> <sha> <run_id> <log> <started> <steps> [warning...]
+  record.py <file> write [--check-log <log>] <status> <failed_step> <cleanup> <sha> <run_id> <log> <started> <steps> [warning...]
+
+--check-log reads the steps `bin/check nightly` reported in its log (`bin/check: <name> ok (12s)`, `... FAILED (exit 1, 3s)`,
+`... ok (reused ...)`, `... skipped: ...`) into `check_steps`; null when the log cannot be read.
   record.py <file> close-stale <current-run-id>
   record.py <file> mark-survivors <run-id> <pids>
 """
 import datetime
 import json
 import os
+import re
 import sys
 
 KILLED = "killed before it could finish its record"
+CHECK_LINE = re.compile(r"^bin/check: ([A-Za-z0-9][\w.-]*) (ok|FAILED|skipped)\b(.*)$")
+SECONDS = re.compile(r"\b(\d+)s\b")
 
 
 def load(path: str) -> list:
@@ -45,6 +51,27 @@ def parse_steps(text: str) -> list:
     return steps
 
 
+def parse_check_log(path: str) -> list | None:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    steps = []
+    for line in text.splitlines():
+        match = CHECK_LINE.match(line)
+        if not match:
+            continue
+        name, word, rest = match.groups()
+        if word == "skipped" or rest.startswith(" (reused"):
+            status, seconds = ("skipped" if word == "skipped" else "reused"), None
+        else:
+            found = SECONDS.search(rest)
+            status, seconds = ("green" if word == "ok" else "red"), (int(found.group(1)) if found else None)
+        steps.append({"name": name, "seconds": seconds, "status": status})
+    return steps
+
+
 def main() -> int:
     path, action, *args = sys.argv[1:]
     entries = load(path)
@@ -65,10 +92,15 @@ def main() -> int:
                                        f"survivors {pids} still held files in the clone after TERM and KILL"])
         save(path, entries)
         return 0
+    check_log = None
+    if args[:1] == ["--check-log"]:
+        check_log, args = args[1], args[2:]
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     status, failed, cleanup, sha, run_id, log, started, steps, *warnings = args
     entry = {"ts": now, "started": started, "sha": sha or None, "status": status, "failed_step": failed or None,
              "cleanup": cleanup, "steps": parse_steps(steps), "warnings": warnings, "run_id": run_id, "log": log}
+    if check_log is not None:
+        entry["check_steps"] = parse_check_log(check_log)
     for index, existing in enumerate(entries):
         if isinstance(existing, dict) and existing.get("run_id") == run_id:
             entries[index] = entry

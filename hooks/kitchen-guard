@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for Bash calls: one process, four rules.
+"""PreToolUse guard for Bash calls: one process, six rules.
 
   (a) git commit --no-verify / -n, --no-verify on hooked git commands, and core.hooksPath overrides;
   (b) recursive rm outside temp/scratch dirs (including per-user agent CLI scratch dirs like claude-<uid>);
   (c) git push to shared/protected branches (dev, main, master, and ~/.config/kitchen/shared-branches.txt);
-  (d) private-terms denylist on text published from a kitchen checkout (git commit, gh pr/issue create|edit|comment|review|merge).
+  (d) private-terms denylist on text published from a kitchen checkout (git commit, gh pr/issue create|edit|comment|review|merge);
+  (e) git commands that discard uncommitted work: reset --hard, clean -f, checkout of paths or -f, switch -f/--discard-changes,
+      restore of the worktree, stash drop/clear;
+  (f) AI attribution (a Co-Authored-By trailer naming an AI, a "Generated with [Claude Code]" footer) in text published
+      by git commit or gh pr/issue from a project that commits `.kitchen/no-ai-attribution`.
 
 Fails closed (exit 2) when the payload cannot be read or a command mentioning git/rm/gh cannot be split.
 Known limits (see tests/corpus/hooks/cases.json): eval, nested $(...), xargs, find -exec, ANSI-C escapes ($'...'),
-git aliases, scripts in files, and commands piped into a shell.
+git aliases, scripts in files, commands piped into a shell, worktree-overwriting plumbing (checkout-index, read-tree),
+and text published through `gh api`.
 Principles: `prove` (repo hooks run on every commit), `doors` (no shared-branch push, no recursive rm outside temp,
-no private terms published from kitchen), `no-fallbacks` (fail closed on unreadable input or unparseable guarded
-commands), `encode-lessons` (rules encoded as one fast guard)."""
+no private terms published from kitchen, no discarding uncommitted work, no AI attribution where a project forbids it),
+`no-fallbacks` (fail closed on unreadable input or unparseable guarded commands), `encode-lessons` (rules encoded as one
+fast guard)."""
 from __future__ import annotations
 
 import errno
@@ -43,6 +49,10 @@ INHERITED_GIT_CONFIG = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG
 DEFAULT_SHARED = ("dev", "main", "master")
 GH_PUBLISH = {"pr": {"create", "new", "edit", "comment", "review", "merge"}, "issue": {"create", "new", "edit", "comment"}}
 KITCHEN_MARKERS = (("bin", "kitchen"), ("lib", "kitchen", "common.py"))
+NO_AI_ATTRIBUTION = (".kitchen", "no-ai-attribution")
+AI_NAMES = r"\b(?:claude|anthropic|openai|chatgpt|codex|copilot|gemini|cursor|aider|gpt-?\d[\w.]*)\b"
+AI_ATTRIBUTION = (re.compile(rf"^[ \t]*co-authored-by[ \t]*:.*{AI_NAMES}.*$", re.IGNORECASE | re.MULTILINE),
+                  re.compile(r"^.*(?:generated with \[?claude code|\U0001F916[ \t]*generated with).*$", re.IGNORECASE | re.MULTILINE))
 MAX_BODY_BYTES = 1 << 20
 MAX_DEPTH = 6
 
@@ -57,6 +67,8 @@ NO_VERIFY_ADVICE = ("Run it without that option. If a hook fails, fix what it re
                     "shows the same failures); if the hook itself is broken, stop and tell the owner instead of skipping it.")
 PUSH_ADVICE = ("Push your own branch instead (`git push -u origin <your-branch>`) and open a pull request. "
                "Shared branches change only on the owner's explicit request, and then the owner runs the push.")
+DISCARD_ADVICE = ("Keep the work instead: commit it, or stash it (`git stash push -u -m <why>`, undone with `git stash pop`). "
+                  "If it really must go, stop and ask the owner to run the command by hand.")
 PUSH_BY_HAND = ("If this push is meant and safe, write the remote and branch literally (`git push origin <your-branch>`), "
                 "or ask the owner to run it by hand.")
 
@@ -145,6 +157,8 @@ def _tokenize(text: str) -> list[str]:
     stripped = _strip_heredocs(text).replace("\\\n", " ")
     lexer = shlex.shlex(stripped, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace = " \t\r"
+    # Words end only at whitespace and operators, as in a shell: `HEAD:feat/x` and `A=a,b` stay one word.
+    lexer.whitespace_split = True
     try:
         return list(lexer)
     except ValueError as error:
@@ -716,6 +730,105 @@ def check_shared_push(call: GitCall) -> list[str]:
     return [f"{r} {PUSH_ADVICE}" for r in _refspec_reasons(call, refspecs, deleting, patterns)]
 
 
+# ---------------------------------------------------------------- rule (e): commands that discard uncommitted work
+
+def _scan_options(args: list[str], value_shorts: str = "", value_longs: tuple[str, ...] = ()) -> tuple[list[str], set[str], list[str], list[str]]:
+    """(long option names, short option letters, positionals before `--`, words after `--`)."""
+    longs, shorts, positionals, i = [], set(), [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            return longs, shorts, positionals, args[i + 1:]
+        if a.startswith("--"):
+            name = a.split("=", 1)[0]
+            longs.append(name)
+            if "=" not in a and any(_abbreviates(name, full) for full in value_longs):
+                i += 1
+        elif a.startswith("-") and len(a) > 1:
+            for k, ch in enumerate(a[1:]):
+                shorts.add(ch)
+                if ch in value_shorts:
+                    if k == len(a) - 2:
+                        i += 1
+                    break
+        else:
+            positionals.append(a)
+        i += 1
+    return longs, shorts, positionals, []
+
+
+def _has_long(longs: list[str], full: str) -> bool:
+    return any(_abbreviates(name, full) for name in longs)
+
+
+def _checkout_names_paths(call: GitCall, target: str) -> str | None:
+    """Why `git checkout <target>` would overwrite files rather than switch branches, or None when it names a commit."""
+    if _is_dynamic(target):
+        return f"cannot tell whether `{target}` is a branch or a path: it is a variable or command output. Write it literally."
+    if target in (".", "*") or target.startswith((":/", ":(")) or any(c in target for c in "*?["):
+        return f"`{target}` is a pathspec."
+    if call.cwd is None:
+        return (f"the working directory is unknown after `cd`, so whether `{target}` is a branch or a path cannot be checked. "
+                "Write the directory literally (`git -C <repo> checkout <branch>`).")
+    if run_git(call, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}") is not None:
+        return None
+    path = _join_path(call.cwd, target)
+    if path and os.path.lexists(path):
+        return f"`{target}` is a path in the worktree, not a branch or commit."
+    return None
+
+
+def check_discard(call: GitCall) -> list[str]:
+    if call.sub == "reset":
+        longs, _, _, _ = _scan_options(call.args)
+        if _has_long(longs, "--hard"):
+            return ["`git reset --hard` throws away every uncommitted change in the index and the worktree, for good. To move "
+                    "the branch and keep the edits, use `git reset --keep <commit>`, which refuses instead of discarding. "
+                    + DISCARD_ADVICE]
+    elif call.sub == "clean":
+        longs, shorts, _, _ = _scan_options(call.args, "e", ("--exclude",))
+        if "n" in shorts or _has_long(longs, "--dry-run"):
+            return []
+        forced = "f" in shorts or _has_long(longs, "--force")
+        if not forced:
+            keys = [k for k, _ in call.config if k in ("<unknown>", "clean.requireforce")]
+            forced = bool(keys) or run_git(call, "config", "--bool", "--get", "clean.requireForce") == "false"
+        if forced:
+            return ["`git clean -f` deletes untracked files for good: git never stored them, so it cannot bring them back. "
+                    "List them with `git clean -n`, then move what must go to the Trash (`trash <path>`). " + DISCARD_ADVICE]
+    elif call.sub == "checkout":
+        longs, shorts, positionals, paths = _scan_options(call.args, "bB", ("--orphan", "--conflict", "--pathspec-from-file"))
+        why = None
+        if "f" in shorts or _has_long(longs, "--force"):
+            why = "`git checkout -f` throws away uncommitted edits while it switches."
+        elif paths or _has_long(longs, "--pathspec-from-file") or len(positionals) > 1:
+            why = "`git checkout` with paths overwrites the uncommitted edits in those files, for good."
+        elif positionals:
+            path_reason = _checkout_names_paths(call, positionals[0])
+            if path_reason:
+                why = f"`git checkout {positionals[0]}` would overwrite uncommitted edits: {path_reason}"
+        if why:
+            return [f"{why} To unstage, use `git restore --staged <paths>`; to switch branches, `git switch <branch>`. "
+                    + DISCARD_ADVICE]
+    elif call.sub == "switch":
+        longs, shorts, _, _ = _scan_options(call.args, "cC", ("--create", "--force-create", "--orphan", "--conflict"))
+        if "f" in shorts or _has_long(longs, "--force") or _has_long(longs, "--discard-changes"):
+            return ["`git switch --discard-changes` (or -f) throws away uncommitted edits while it switches. " + DISCARD_ADVICE]
+    elif call.sub == "restore":
+        longs, shorts, _, _ = _scan_options(call.args, "s", ("--source", "--pathspec-from-file", "--conflict"))
+        staged = "S" in shorts or _has_long(longs, "--staged")
+        worktree = "W" in shorts or _has_long(longs, "--worktree")
+        if worktree or not staged:
+            return ["`git restore` without `--staged` overwrites the uncommitted edits in those files, for good; "
+                    "`git restore --staged <paths>` only unstages them. " + DISCARD_ADVICE]
+    elif call.sub == "stash":
+        _, _, positionals, _ = _scan_options(call.args, "m", ("--message", "--pathspec-from-file"))
+        if positionals and positionals[0] in ("drop", "clear"):
+            return [f"`git stash {positionals[0]}` deletes stashed work, often its only copy. Leave the stash where it is, "
+                    "or apply it (`git stash apply`) and ask the owner before dropping anything."]
+    return []
+
+
 # ---------------------------------------------------------------- rule (d): private denylist in kitchen repo
 
 def denylist_path() -> str:
@@ -826,24 +939,12 @@ def _publish_target(cmd: Cmd) -> tuple[str, list[str], str | None, str | None] |
     return None
 
 
-def check_private_publish(cmds: list[Cmd], raw: str) -> list[str]:
-    mine = []
-    for cmd in cmds:
-        pub = _publish_target(cmd)
-        if pub and _is_kitchen(pub[3]):
-            mine.append((cmd, *pub))
-    if not mine:
-        return []
-    try:
-        patterns = private_terms()
-    except (OSError, UnicodeError, KeyError) as error:
-        return [f"cannot read the private denylist ({type(error).__name__}: {error}), so the text this command publishes in "
-                "the public kitchen repo cannot be checked. Fix the file (`kitchen check` reads it too), then run the command again."]
-    if not patterns:
-        return []
+def _published_texts(mine: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    """The command line, each argument on its own, and every file or stdin the publishing commands read their text from."""
     texts = [raw]
     for cmd, _, file_args, pub_cwd, _ in mine:
         texts.append(" ".join(cmd.argv))
+        texts += cmd.argv[1:]
         for f in file_args:
             texts.append(_read_file(f, pub_cwd))
         for f in cmd.stdin_files:
@@ -854,13 +955,50 @@ def check_private_publish(cmds: list[Cmd], raw: str) -> list[str]:
                     for a in other.argv[1:]:
                         if not a.startswith("-"):
                             texts.append(_read_file(a, other.cwd))
+    return texts
+
+
+def _labels(mine: list[tuple]) -> str:
+    return ", ".join(dict.fromkeys(f"`{m[1]}`" for m in mine))
+
+
+def check_private_publish(targets: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    mine = [t for t in targets if _is_kitchen(t[4])]
+    if not mine:
+        return []
+    try:
+        patterns = private_terms()
+    except (OSError, UnicodeError, KeyError) as error:
+        return [f"cannot read the private denylist ({type(error).__name__}: {error}), so the text this command publishes in "
+                "the public kitchen repo cannot be checked. Fix the file (`kitchen check` reads it too), then run the command again."]
+    if not patterns:
+        return []
+    texts = _published_texts(mine, cmds, raw)
     found = list(dict.fromkeys(m.group(0) for p in patterns for t in texts for m in [p.search(t)] if m))
     if not found:
         return []
-    labels = ", ".join(dict.fromkeys(f"`{m[1]}`" for m in mine))
     terms = ", ".join(f"`{t}`" for t in found)
-    return [f"the text {labels} publishes holds {terms}, from the private denylist, and the kitchen repo is public. "
+    return [f"the text {_labels(mine)} publishes holds {terms}, from the private denylist, and the kitchen repo is public. "
             "Remove it from the text, then run the command again."]
+
+
+# ---------------------------------------------------------------- rule (f): AI attribution, where the project forbids it
+
+def _forbids_ai_attribution(toplevel: str | None) -> bool:
+    return bool(toplevel) and os.path.isfile(os.path.join(toplevel, *NO_AI_ATTRIBUTION))
+
+
+def check_ai_attribution(targets: list[tuple], cmds: list[Cmd], raw: str) -> list[str]:
+    mine = [t for t in targets if _forbids_ai_attribution(t[4])]
+    if not mine:
+        return []
+    found = list(dict.fromkeys(m.group(0).strip() for t in _published_texts(mine, cmds, raw)
+                               for p in AI_ATTRIBUTION for m in [p.search(t)] if m))
+    if not found:
+        return []
+    lines = ", ".join(f"`{f[:80]}`" for f in found)
+    return [f"the text {_labels(mine)} publishes carries AI attribution ({lines}), and this project forbids it "
+            f"(`{'/'.join(NO_AI_ATTRIBUTION)}`). Remove those lines, then run the command again."]
 
 
 # ---------------------------------------------------------------- entry point
@@ -873,9 +1011,12 @@ def check(cmds: list[Cmd], raw: str) -> list[str]:
             if call:
                 reasons += check_no_verify(call)
                 reasons += check_shared_push(call)
+                reasons += check_discard(call)
         elif cmd.name == "rm":
             reasons += check_recursive_rm(cmd)
-    reasons += check_private_publish(cmds, raw)
+    targets = [(cmd, *pub) for cmd in cmds for pub in [_publish_target(cmd)] if pub]
+    reasons += check_private_publish(targets, cmds, raw)
+    reasons += check_ai_attribution(targets, cmds, raw)
     return reasons
 
 

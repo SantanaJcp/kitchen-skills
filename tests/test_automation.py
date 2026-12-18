@@ -47,8 +47,26 @@ class AutomationFixture(unittest.TestCase):
         path.write_text(f"#!/usr/bin/env bash\n{body}\n")
         path.chmod(0o755)
 
-    def configure(self, steps, cleanup="true", needs_docker=0, project="shop", extra=""):
-        step_lines = "\n".join(f'  "{s}"' for s in steps or [])
+    def project(self, nightly="true", extras=None, check=None):
+        """Commit the project's bin/check (its nightly tier runs `nightly`) and its .kitchen/nightly-steps to the origin."""
+        script = self.origin / "bin" / "check"
+        script.parent.mkdir(exist_ok=True)
+        script.write_text(check if check is not None else
+                          "#!/bin/sh\nset -eu\ntier_nightly() {\n" + nightly + "\n}\n"
+                          'case "$1" in\n  --list) printf \'%s\\n\' commit integrate nightly verify-tree ;;\n'
+                          "  nightly) tier_nightly ;;\n  *) exit 2 ;;\nesac\n")
+        script.chmod(0o755)
+        declared = self.origin / ".kitchen" / "nightly-steps"
+        if extras is None:
+            declared.unlink(missing_ok=True)
+        else:
+            declared.parent.mkdir(exist_ok=True)
+            declared.write_text("".join(f"{line}\n" for line in extras))
+        env = clean_env()
+        subprocess.run(["git", "-C", str(self.origin), "add", "-A"], check=True, env=env)
+        subprocess.run(["git", "-C", str(self.origin), "commit", "-q", "--allow-empty", "-m", "project"], check=True, env=env)
+
+    def configure(self, cleanup="true", needs_docker=0, project="shop", extra=""):
         (self.config / "automation" / f"{project}.env").write_text(textwrap.dedent(f"""\
             REPO_URL="{self.origin}"
             GH_REPO="owner/shop"
@@ -57,7 +75,7 @@ class AutomationFixture(unittest.TestCase):
             NEEDS_DOCKER={needs_docker}
             GUARD_LABEL="nightly-guard"
             CLEANUP_CMD="{cleanup}"
-            """) + extra + ("" if steps is None else f"\nGUARD_STEPS=(\n{step_lines}\n)\n"))
+            """) + extra)
 
     def job_env(self, **env):
         return {**clean_env(), "KITCHEN_CONFIG": str(self.config), "KITCHEN_STATE": str(self.state),
@@ -79,17 +97,44 @@ class AutomationFixture(unittest.TestCase):
 
 
 class NightlyGuardTests(AutomationFixture):
-    def test_red_run_stops_at_first_failure_opens_redacted_issue_and_notifies(self):
+    def test_runs_the_projects_bin_check_nightly_then_its_declared_extras_and_records_check_steps(self):
+        order = Path(self.tmp.name) / "order.log"
+        self.project(nightly=f'echo "nightly $(pwd)" >> "{order}"\n'
+                             'echo "bin/check: build ok (3s)" >&2\n'
+                             'echo "bin/check: admin-app ok (reused at 2026-12-01T00:00:00Z on host)" >&2\n'
+                             'echo "bin/check: ui-layout skipped: admin-install failed" >&2\n'
+                             'echo "bin/check: prove ok (41s)" >&2',
+                     extras=["# extra proof scenarios", "", f"replicas|echo replicas >> {order}",
+                             f"  pgbouncer|echo pgbouncer >> {order}"])
+        self.configure()
+
+        result = self.run_job("shop")
+
+        run = self.nightly()[-1]
+        self.assertEqual((result.returncode, run["status"]), (0, "green"), result.stdout)
+        clone = self.state / "automation" / "shop" / "clone"
+        self.assertEqual(order.read_text().splitlines(), [f"nightly {clone.resolve()}", "replicas", "pgbouncer"])
+        self.assertEqual([(s["name"], s["status"]) for s in run["steps"]],
+                         [("nightly", "green"), ("replicas", "green"), ("pgbouncer", "green")])
+        self.assertEqual(run["check_steps"], [{"name": "build", "seconds": 3, "status": "green"},
+                                              {"name": "admin-app", "seconds": None, "status": "reused"},
+                                              {"name": "ui-layout", "seconds": None, "status": "skipped"},
+                                              {"name": "prove", "seconds": 41, "status": "green"}])
+
+    def test_red_nightly_stops_before_the_extras_opens_redacted_issue_and_notifies(self):
         marker = Path(self.tmp.name) / "never-ran"
         secret = "gh" + "p_" + "A1b2C3d4" * 5
-        self.configure(["ok|true", f"bad|echo leak {secret}; exit 1", f"after|touch {marker}"])
+        self.project(nightly=f'echo "bin/check: fast-tests FAILED (exit 1, 7s)" >&2; echo "leak {secret}"; exit 1',
+                     extras=[f"after|touch {marker}"])
+        self.configure()
 
         result = self.run_job("shop")
 
         run = self.nightly()[-1]
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertEqual((run["status"], run["failed_step"], run["cleanup"]), ("red", "bad", "ok"))
-        self.assertEqual([s["name"] for s in run["steps"]], ["ok", "bad"])
+        self.assertEqual((run["status"], run["failed_step"], run["cleanup"]), ("red", "nightly", "ok"))
+        self.assertEqual([s["name"] for s in run["steps"]], ["nightly"])
+        self.assertEqual(run["check_steps"], [{"name": "fast-tests", "seconds": 7, "status": "red"}])
         self.assertFalse(marker.exists())
         self.assertIn("gh issue create", self.calls_log())
         issue_body = next((self.state / "automation" / "shop" / "logs").glob("guard-*-issue.md")).read_text()
@@ -97,8 +142,17 @@ class NightlyGuardTests(AutomationFixture):
         self.assertIn("[REDACTED]", issue_body)
         self.assertEqual(len(self.notifications()), 1)
 
+    def test_red_extra_step_fails_the_night_after_a_green_bin_check(self):
+        self.project(extras=["ok|true", "bad|exit 1", "after|true"])
+        self.configure()
+        result = self.run_job("shop", GUARD_NO_REPORT="1")
+        run = self.nightly()[-1]
+        self.assertEqual((result.returncode, run["status"], run["failed_step"]), (1, "red", "bad"))
+        self.assertEqual([s["name"] for s in run["steps"]], ["nightly", "ok", "bad"])
+
     def test_green_run_closes_open_issue_and_stays_silent(self):
-        self.configure(["ok|true"])
+        self.project()
+        self.configure()
         result = self.run_job("shop", OPEN_ISSUE="7")
 
         run = self.nightly()[-1]
@@ -108,42 +162,63 @@ class NightlyGuardTests(AutomationFixture):
         self.assertEqual(self.notifications(), [])
 
     def test_red_run_comments_on_existing_open_issue_and_handles_gh_failure_as_warning(self):
-        self.configure(["bad|false"])
+        self.project(nightly="false")
+        self.configure()
         self.run_job("shop", OPEN_ISSUE="7")
         self.assertIn("gh issue comment 7", self.calls_log())
 
         self.run_job("shop", GH_FAIL="1")
         self.assertIn("issue report failed", self.nightly()[-1]["warnings"])
 
-    def test_empty_or_malformed_steps_are_incomplete_never_green(self):
-        for steps in ([], None, ["build|"], ["| true"], ["no-sep"]):
-            with self.subTest(steps=steps):
-                self.configure(steps)
+    def test_a_project_without_a_nightly_tier_or_with_bad_extras_or_old_machine_steps_is_incomplete_never_green(self):
+        no_tier = "#!/bin/sh\n[ \"$1\" = --list ] && printf 'commit\\nintegrate\\n'\nexit 0\n"
+        cases = {
+            "no bin/check": dict(check="", mode=0o644),
+            "no nightly tier": dict(check=no_tier),
+            "--list fails": dict(check="#!/bin/sh\nexit 3\n"),
+            "empty command": dict(extras=["build|"]),
+            "empty name": dict(extras=["| true"]),
+            "no separator": dict(extras=["no-sep"]),
+            "bad name": dict(extras=["two words|true"]),
+            "duplicate of nightly": dict(extras=["nightly|true"]),
+            "duplicate extra": dict(extras=["a|true", "a|true"]),
+            "machine GUARD_STEPS": dict(machine='GUARD_STEPS=("build|true")\n'),
+        }
+        for label, case in cases.items():
+            with self.subTest(label):
+                self.project(extras=case.get("extras"), check=case.get("check"))
+                if "mode" in case:
+                    (self.origin / "bin" / "check").chmod(case["mode"])
+                    subprocess.run(["git", "-C", str(self.origin), "commit", "-q", "-am", "mode"], env=clean_env())
+                self.configure(extra=case.get("machine", ""))
                 res = self.run_job("shop", GUARD_NO_REPORT="1")
                 run = self.nightly()[-1]
                 self.assertNotEqual(res.returncode, 0)
-                self.assertEqual((run["status"], run["failed_step"]), ("incomplete", "config"))
+                self.assertEqual((run["status"], run["failed_step"], run["steps"]), ("incomplete", "config", []), res.stdout)
 
     def test_strict_step_execution_and_step_timeout(self):
-        self.configure(["pipe|false | true"])
+        self.project(extras=["pipe|false | true"])
+        self.configure()
         res = self.run_job("shop", GUARD_NO_REPORT="1")
-        self.assertEqual((res.returncode, self.nightly()[-1]["status"]), (1, "red"))
+        self.assertEqual((res.returncode, self.nightly()[-1]["status"], self.nightly()[-1]["failed_step"]), (1, "red", "pipe"))
 
-        self.configure(["slow|sleep 10"], extra="STEP_TIMEOUT_SECONDS=1\n")
+        self.project(nightly="sleep 10")
+        self.configure(extra="STEP_TIMEOUT_SECONDS=1\n")
         res = self.run_job("shop", GUARD_NO_REPORT="1")
         run = self.nightly()[-1]
-        self.assertEqual((res.returncode, run["status"], run["failed_step"]), (1, "red", "slow"))
+        self.assertEqual((res.returncode, run["status"], run["failed_step"]), (1, "red", "nightly"))
         self.assertTrue(any("timed out" in w for w in run["warnings"]), run["warnings"])
 
     def test_notify_off_and_invalid_notify_setting(self):
         for notifier in ("osascript", "notify-send"):
             self.fake(notifier, 'echo "notify $*" >> "$CALLS"; exit 1')
-        self.configure(["bad|false"], extra="KITCHEN_NOTIFY=off\n")
+        self.project(nightly="false")
+        self.configure(extra="KITCHEN_NOTIFY=off\n")
         self.run_job("shop", GUARD_NO_REPORT="1")
         self.assertEqual(self.notifications(), [])
         self.assertEqual(self.nightly()[-1]["warnings"], [])
 
-        self.configure(["bad|false"], extra="KITCHEN_NOTIFY=invalid\n")
+        self.configure(extra="KITCHEN_NOTIFY=invalid\n")
         self.run_job("shop", GUARD_NO_REPORT="1")
         self.assertIn("not notified: see the log", self.nightly()[-1]["warnings"])
 
@@ -154,7 +229,8 @@ class NightlyGuardTests(AutomationFixture):
 
         lock_path = self.state / "automation" / "shop" / "job.lock"
         lock_path.parent.mkdir(parents=True)
-        self.configure(["ok|true"], extra="LOCK_WAIT_SECONDS=0\nLOCK_POLL_SECONDS=0.1\n")
+        self.project()
+        self.configure(extra="LOCK_WAIT_SECONDS=0\nLOCK_POLL_SECONDS=0.1\n")
         fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -171,10 +247,13 @@ class NightlyGuardTests(AutomationFixture):
         self.assertEqual(entries[0]["failed_step"], "killed")
         self.assertEqual(entries[1]["status"], "green")
 
-    def test_clone_pre_push_hook_refuses_shared_branch_and_trial_does_not_record(self):
-        self.configure(["ok|true"])
+    def test_clone_pre_push_hook_refuses_shared_branch_and_trial_runs_only_named_steps_unrecorded(self):
+        marker = Path(self.tmp.name) / "nightly-ran"
+        self.project(nightly=f"touch {marker}", extras=["ok|true"])
+        self.configure()
         trial = self.run_job("shop", GUARD_ONLY="ok")
-        self.assertEqual(trial.returncode, 0)
+        self.assertEqual(trial.returncode, 0, trial.stdout)
+        self.assertFalse(marker.exists())
         self.assertFalse((self.state / "nightly" / "shop.jsonl").exists())
 
         clone = self.state / "automation" / "shop" / "clone"
@@ -233,7 +312,7 @@ class ScheduleTests(AutomationFixture):
         return res, home
 
     def test_install_schedule_writes_only_nightly_on_macos_and_linux(self):
-        self.configure(["ok|true"])
+        self.configure()
         mac, mac_home = self.run_install("Darwin", "shop", "3")
         self.assertEqual(mac.returncode, 0, mac.stderr)
         plists = list((mac_home / "Library" / "LaunchAgents").glob("*.plist"))
