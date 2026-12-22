@@ -22,7 +22,11 @@ Project-specific skills (deploy, verification for one app) stay in that project'
 
 ## Working in chef mode
 
-For a retry, `make-operations-idempotent` says to reconcile the actual state and preserve the next distinct operation. The agent sees that action in the index and can look up its ID directly in `PRINCIPLES.md`. The 24 former detail files now have their own sections there.
+When a submission loses its reply, retrying it should leave one order. Placing a second order should leave two. That example separates a safe retry from a design that silently discards valid work.
+
+Make routine reversible changes directly. If a choice is costly to undo, first compare designs on an example like this one. Rehearse a likely follow-up and check where the same business decision would need to change twice. An independent design is optional when authorized and useful. All existing review and approval rules still apply.
+
+The project keeps the example as an executable test. Verify the actual receipt and count independently. Before removing an old check, confirm its replacement detects the same fault, such as a duplicate write after a lost reply. Keep the old check if the result is inconclusive.
 
 - **Delegation.** Give the worker the goal, limits, revision, local rule and verification. Include a specific risk when known. For example, replay the previous request while a new one is open and check that the new one survives.
 - **Review.** Reviewers look beyond the diff and check whether tests could pass with broken behavior. The lead checks the real failure path and impact before requesting a fix. Missing required evidence stays visible even in a review with no findings.
@@ -54,7 +58,7 @@ Per-project hooks installed with `kitchen guards <repo>` (into `.kitchen/hooks/`
   5. git commands that discard uncommitted work: `reset --hard`, `clean -f`, `checkout` of paths or `-f`, `switch --discard-changes`, `restore` of the worktree, `stash drop`/`clear`;
   6. AI attribution (`Co-Authored-By:` naming an AI, "Generated with [Claude Code]") in `git commit` and `gh pr/issue` text, in a project that commits `.kitchen/no-ai-attribution`.
   Fails closed (exit 2) on unreadable input or an unparseable command touching `git`, `rm`, or `gh`. See `hooks/README.md` and `tests/corpus/hooks/cases.json` for known limits.
-- `chef-mode-after-compact`: on `SessionStart` (`compact`), prints the 13 group actions and asks agents already in chef mode to re-read the full index. It grants no authority.
+- `chef-mode-after-compact` reminds agents to recover the original goal, scoped corrections, actual approvals and evidence for the current revision. It includes the 13 group actions and the index path for active chef sessions. It reads no transcripts and conveys no approval. Refresh vendored copies with `kitchen guards <repo>` in projects that opt in.
 
 These hooks run in Claude Code and Codex. Antigravity gets the skills only. Projects keep copies of the hooks. Use `kitchen guards <repo> --check` to detect stale copies, then `kitchen guards <repo>` to refresh them.
 

@@ -228,6 +228,21 @@ class Principles(unittest.TestCase):
                 self.assertRegex(body, r"`manifest.json`.*recording.*`file`.*`url`.*`sha`.*`viewport`.*`state`.*`rows`.*served-instance verification",
                                  "shots records every manifest field plus served-instance verification")
 
+    def test_design_guidance_links_worker_and_product_check_instructions(self):
+        design = chef_mode_section("Design and delivery")
+        self.assertRegex(design, r"routine reversible change.*straight to implementation")
+        self.assertRegex(design, r"authorized.*independently.*no proposed solution.*never replaces review")
+        self.assertRegex(design, r"next likely change.*one domain edit")
+        self.assertIn("case that distinguishes it", worker_brief())
+        self.assertIn("One-way doors require owner approval", design)
+        self.assertIn("prove the remaining check catches the same fault", design)
+        init = CHEF_MODE.parent / "playbooks" / "init"
+        verify = (init / "verify" / "SKILL.md.tmpl").read_text(encoding="utf-8")
+        self.assertRegex(verify, r"same fault.*intended assertion.*pass after restoration")
+        self.assertRegex(verify, r"inconclusive.*retain the old protection")
+        arena = (init.parent / "arena.md").read_text(encoding="utf-8")
+        self.assertRegex(arena, r"follow-up.*fresh workers.*without the original design advice")
+
     def test_chef_mode_index_shows_every_id_and_action_in_13_groups(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(CATALOG), "chef-mode switches on the 13 group heads")
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())

@@ -2,7 +2,7 @@
 
 An empirical lab for a backend, data, or architecture decision that is costly to undo. Candidates are built side by side, measured on one harness, and judged on numbers, not on argument.
 
-Copy these steps into your todo list.
+For a design comparison, start with the owner's outcome and one case where two plausible products differ. Resolve product choices before comparing implementations. If independent authors are authorized, give them the same constraints without a preferred solution.
 
 ## 0. Gate
 
@@ -18,7 +18,8 @@ Pick a unique `<run-id>` (such as `<topic>-<utc-stamp>`). Before coding any cand
 
 ## 2. Shared harness first (`prove`)
 
-- Build one correctness and benchmark harness on the base commit, before any candidate exists. Every candidate runs the same harness.
+- Build one correctness and benchmark harness on the base commit, before any candidate exists. Every candidate runs the same harness. Derive expected results independently. Keep the probes and earlier solutions out of candidate briefs.
+- For an extensibility claim, reserve one realistic follow-up. Give fresh workers the same change on each result, without the original design advice. Check both behaviors. Count independent places a decision must change and record the extra author cost separately.
 - Negative controls: prove the harness fails red on planted defects, including an N+1 query regression and, where the system is multi-tenant, a cross-tenant data leak. Revert each one. A harness that stayed green on a planted defect proves nothing.
 
 ## 3. Candidates in isolation (`isolate`)
@@ -29,7 +30,7 @@ Pick a unique `<run-id>` (such as `<topic>-<utc-stamp>`). Before coding any cand
 
 ## 4. Measure
 
-- Run candidates strictly sequentially, never in parallel competing for CPU or IO, against the exact same frozen dataset snapshot.
+- Run timed benchmarks strictly sequentially, never in parallel competing for CPU or IO, against the exact same frozen dataset snapshot. Independent correctness runs may overlap. Concurrent work gives elapsed observations only, never a speed ranking.
 - Warm up, then repeat each run per the card to measure the baseline's run-to-run noise floor.
 - A difference smaller than `2x` that noise floor is a tie, never a win.
 

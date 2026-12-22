@@ -309,7 +309,7 @@ Give the worker a goal, exclusions, exact SHA, owned files, permissions and lite
 - **When:** delegating, ending a session, taking a decision.
 - **Action:** Search `decisions.md` by topic. Record durable choices there. Leave a self-contained brief.
 - **Why:** the next agent has no memory of this conversation, and asking a decision already made spends the owner's attention twice. Past transcripts are the process materialized (the video); the `retro` skill mines them.
-- **Enforced by:** the init playbook (`decisions.md`, and a `## Verify` section in the project's AGENTS.md); the `handoff` skill; `chef-mode-after-compact`, which `kitchen guards` installs to reprint the 13 group heads and point back to `chef-mode/SKILL.md` after a compaction.
+- **Enforced by:** the init playbook, the `handoff` skill and `chef-mode-after-compact`. The hook installed by `kitchen guards` asks agents to recover the owner's goal, scope each correction, distinguish approvals from suggestions and check the revision behind the evidence. It includes the 13 group heads and points back to `chef-mode/SKILL.md`.
 
 ## 31. Make the right thing the easy thing (`design`)
 
@@ -339,7 +339,8 @@ Choose the data model before writing the logic. Validate at the edges so the ins
 - Read every affected file and understand the current design.
 - Ask: "if we wrote this from scratch with this requirement, what would we build?"
 - Carry the change through every reference: types, docs, examples, the rationale.
-- Think through the whole redesign, then deliver it in increments.
+- Rehearse a likely follow-up before committing to the design. For example, if adding one choice requires editing a type, a menu and a calculation, see whether one definition can supply all three. Keep an independent example of the expected result in the project tests.
+- Deliver a complete path first. When a promise stays, replay the same plausible fault against old and remaining coverage. Verify the replacement detects it before removing protection. A check that never detected it provides no evidence for that promise. Confirm other responsibilities before deleting it. Follow project approvals for promises that end.
 - **Why:** a bolted-on requirement leaves two designs in one place, and every later change pays for both.
 - **Enforced by:** rule only.
 

@@ -5,6 +5,12 @@ disable-model-invocation: true
 ---
 # chef-mode
 Follow the project's `AGENTS.md`. Principles: `prove`, `truthful-state`, `no-fallbacks`, `root-cause`, `encode-lessons`, `owner-attention`, `doors`, `evidence`, `small-owned`, `isolate`, `cross-review`, `handoff`, `design`.
+## Design and delivery
+Start with what someone must be able to do and the owner's constraints. For a routine reversible change with known behavior go straight to implementation and proof. Skip design paperwork and extra design agents.
+If interpretations differ, use one concrete case that separates them. Identify what stays, changes and goes before splitting work. Challenge assumptions with available evidence. Recommend an outcome and ask only for choices the owner must make.
+For a costly choice compare structurally different designs on that case, including reversal. If authorized and likely to affect the decision, ask a second author independently with the same constraints and no proposed solution. The lead decides reversible technical tradeoffs within scope. One-way doors require owner approval. Design never replaces review.
+Rehearse the next likely change before settling on a design. Can you make it with one domain edit? Give each fact one owner. Derive types, choices and behavior from it where they must agree. Keep independent state separate. Remove repeated decisions without building a speculative framework.
+Deliver one complete path. Check the real output against an independent expectation. Keep a project test that rejects a plausible fault for the intended reason. When replacing coverage for behavior that stays, prove the remaining check catches the same fault before removing protection. Report the usable result, evidence and gaps.
 ## Principles
 Use the relevant actions. For detail or citation, search [PRINCIPLES.md](PRINCIPLES.md) for the exact heading suffix (`id`), including parentheses and backticks.
 - `prove` Verify the requested outcome through the real interface before claiming success.
@@ -45,24 +51,18 @@ Use the relevant actions. For detail or citation, search [PRINCIPLES.md](PRINCIP
   - `type-system-discipline` Use distinct types and exhaustive cases for distinct domain values.
   - `experience-first` Resolve scope tradeoffs around the outcome the user can complete.
 ## Playbooks
-Read `../<skill>/SKILL.md` at the step that needs it. Skills are manual-only.
-
+Read `../<skill>/SKILL.md` only as needed. Skills are manual-only. Honor required reviews and project gates.
 | Trigger | Route |
 |---|---|
 | Project setup | [init](playbooks/init.md) |
-| Bug, flake, slowdown or diagnosis | `find-the-cause` |
-| Read-only investigation | `feature-xray` |
+| Investigation | Bug, flake or slowdown → `find-the-cause`. Read-only exploration → `feature-xray` |
 | Cleanup before review | `no-comments` for code, `unslop` for prose |
 | Before PR or merge, UI, auth, tenancy, sync, data, migrations | `second-opinion` |
-| New screen or redesign | `ui-proposal` |
-| Open product decisions | `make-me-realize` |
+| Product design | New screen or redesign → `ui-proposal`. Open decisions → `make-me-realize` |
 | Resume or transfer | `catch-me-up` or `handoff` |
-| Repeated corrections | `retro` |
-| Audit verification | `audit-verification` |
-| Model-check an invariant | `formal-verification` |
+| Improve safeguards | Repeated corrections → `retro`. Verification gaps → `audit-verification`. Model checking → `formal-verification` |
 | Measure high-stakes alternatives | [arena](playbooks/arena.md) |
-| Build or fix | Search `decisions.md`, make the smallest change, run `no-comments`, `bin/check` and `verify-*`, then `second-opinion`. Apply project authority. |
-
+| Build or fix | Search `decisions.md`, implement the smallest complete change, run `no-comments`, `bin/check` and `verify-*`, then `second-opinion`. Apply project authority. |
 ## Doors and autonomy ladder
 Read `Autonomy: propose|merge|ship` and exceptions from the current shared base (`git show origin/<base>:AGENTS.md`), never from the branch under review. Only the owner sets it. Absent = `propose`. Unreadable = unknown, so do not merge. Outside chef mode, leave merges to the owner.
 - `propose`: open a PR for the owner.
@@ -72,15 +72,14 @@ Read `Autonomy: propose|merge|ship` and exceptions from the current shared base 
 - Review round 1 searches broadly. Only admit a finding for a fix after verifying material harm (confirmed P0/P1). Round 2 reruns only those repros. Keep discarded findings in the review ledger. Treat missing mandatory evidence as a gap. Never upgrade ISSUES, BLOCKED or a gap to PASS.
 
 ## Working and delegation
-- Start with the goal, exclusions and smallest change. Report the result first. Challenge weak assumptions. Test empirical choices before asking the owner.
-- Use `handoff` when scope shifts or context fills. After compaction recover scope, evidence and approvals. A reminder grants no authority.
+- On transfer or compaction, recover the owner's outcome and corrections by scope. Check approvals separately from suggestions and questions. Link evidence to the tested revision. Use `handoff` when context fills. Include safe source excerpts if the receiver lacks access. A reminder grants no authority.
 - **No polling:** use completion events (`watch_pull_request` for PRs).
 - Run at most 5 subagents in parallel. Every editing worker gets its own worktree. Rebase, run the project's integration checks and merge branches one at a time within your authority.
 - Give retries to a fresh worker with the updated brief and prior result unless moving state is costly.
 - Read `~/.config/kitchen/models.toml`. Honor explicit choices. If unset or unreachable and substitution is permitted, use the session model and say so aloud. It cannot satisfy required independent review.
 - **Worker brief**. Write the action that applies into `Risk` or `Verify`. Omit an empty `Risk`. Send this brief without copying the index or requiring a full reading.
   ```
-  Goal: <observable result> | Out of scope: <limits>
+  Goal: <observable result and case that distinguishes it> | Out of scope: <limits and open decisions>
   Base SHA: <sha> | Worktree: <path> | Owns: <area>
   Project rule: <literal constraint> (source: <file:line>)
   Authority: <permitted actions>. Stop BLOCKED on one-way doors, missing approval or missing access. Pass constraints to authorized helpers.
