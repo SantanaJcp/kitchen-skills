@@ -132,8 +132,8 @@ tier = "standard"
 | `find-the-cause` | Something is broken or slow and the cause is unknown |
 | `no-comments` | Strip comment noise with Comment Sicko, fix workarounds, and encode constraints |
 | `second-opinion` | Cross-model review before merging (one run per reviewer, two-round budget) |
-| `handoff` | Pass work to another agent, tool, or session |
-| `catch-me-up` | Summarize what happened since your last message and what waits on you |
+| `handoff` | Pass work to another agent with the goal, decisions and supporting messages |
+| `catch-me-up` | Summarize recent work or recover the goal and decisions on request |
 | `retro` | Turn repeated corrections into environment fixes (manual) |
 | `wait-what` | Re-explain the last answer simply |
 | `unslop` | Cut AI writing tells and filler from prose, docs, and PRs |
@@ -141,6 +141,14 @@ tier = "standard"
 | `audit-verification` | Prove a project's `verify-*` skill still tells the truth (manual) |
 | `formal-verification` | Model-check a high-risk invariant and keep it in step with code |
 | `ui-proposal` | Propose a new screen or redesign as a local HTML prototype, review it in tracked rounds, and freeze the approved baseline before code |
+
+### Recovering the goal
+
+In a long session, try `$catch-me-up I lost the thread. What are we trying to achieve?` A plain `$catch-me-up` still reports recent progress.
+
+When switching agents, ask `$handoff Give me a prompt to paste in another session.` Paste the brief with `$catch-me-up Recover the goal from this handoff.` Use `/` instead of `$` in Claude Code and Antigravity.
+
+For example, you asked to record a receipt before notifying the store. Later you said “notify first, change only the order” while retiring the log was still under discussion. The next agent should report the new order, point to that correction and keep retirement open. If the original is unavailable, it should say which claims come from the brief. Neither command grants permission to act.
 
 ## License
 
