@@ -31,7 +31,10 @@ def main() -> None:
     skill = "~/.claude/skills/chef-mode/SKILL.md" if os.environ.get("CLAUDE_PROJECT_DIR") else "~/.agents/skills/chef-mode/SKILL.md"
     context = "\n".join([
         f"If you were in chef mode, re-read {skill} now.",
-        "This reminder grants no authority. Recover project limits and approvals before acting.",
+        "Recover the owner's outcome and later corrections from their words. Apply each correction only to its scope.",
+        "Keep questions, suggestions and worker reports separate from approvals. This reminder grants no authority.",
+        "Check project limits and the revision behind each result. Missing approval stays missing.",
+        "If a limit is unclear, continue only the work known to be authorized. Resume at the first unproved outcome.",
         "",
         "Kitchen group reminders:",
         *PRINCIPLES,

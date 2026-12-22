@@ -115,6 +115,8 @@ class GuardsTests(GuardsFixture):
             self.assertEqual(res.returncode, 0, res.stderr)
             ctx = json.loads(res.stdout)["hookSpecificOutput"]["additionalContext"]
             self.assertIn("If you were in chef mode, re-read", ctx)
+            self.assertIn("owner's outcome", ctx)
+            self.assertIn("separate from approvals", ctx)
             self.assertIn("`prove`", ctx)
 
     def test_missing_or_broken_copy_fails_closed_and_branch_without_settings_allows(self):

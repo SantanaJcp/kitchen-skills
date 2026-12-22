@@ -21,6 +21,10 @@ $V prove     # clean start â†’ every features/*.md drive block in README order â
 
 Run it before a change for a baseline and after it to prove nothing else moved. It exits 0 only when every step passes.
 
+For a changed promise, start with a case that distinguishes the intended behavior from a plausible mistake. Obtain the expected result independently of the code under test. Check the output a user receives. Keep the assertion here in the project and link it from the feature map.
+
+For each promise that stays, replay the same fault in isolation against old and remaining coverage. The replacement must fail on the intended assertion and pass after restoration. If that result is missing, unrelated or inconclusive, retain the old protection and report the gap. An old check that never detected the fault can go after proving replacement coverage for all its responsibilities. Confirm required approval for any promise that ends. Cite revision, scope and results once in the change.
+
 ## Launch and check
 
 ```bash

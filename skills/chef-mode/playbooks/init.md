@@ -36,7 +36,8 @@ One-way doors are printed, never run: a ruleset or branch protection requiring t
 ## 3. Build what was answered yes
 
 - `bin/check`: every command is one you ran in this repo and saw pass; nothing guessed stays in. Keep `commit` fast; put full builds and slow suites in `integrate`.
-- Long runs print progress; never sit silent for minutes.
+- For an approved verify method, start with one consequential user path. In the target project's `.agents/skills/verify-<repo>/features/README.md`, link the check and its independent expectation. Use the [feature map template](init/features-README.md) as a read-only example. Reuse working checks.
+- Long runs print progress while work continues.
 - A file `.gitignore` hides gets a `!` exception in `.gitignore`, not `git add -f`.
 - Guards: `kitchen guards .`, then `kitchen guards . --check` must print OK.
 
@@ -45,13 +46,15 @@ One-way doors are printed, never run: a ruleset or branch protection requiring t
 Prove each piece the owner said yes to; a piece they declined has nothing to prove.
 
 1. Check contract: `bin/check commit` green twice in a row from a clean tree.
-2. Check contract, negative control: plant a defect in a file `commit` runs, run `bin/check commit`, see it fail, revert the defect. Never report done on a control that stayed green.
+2. Check contract, negative control: introduce a defect the commit tier promises to catch in a disposable copy. Run `bin/check commit` and require failure for that reason. Revert the defect and prove green. An unrelated failure leaves this unproved.
 3. Check contract: `bin/check integrate` green once.
-4. Pre-commit hook: `git config core.hooksPath .githooks`, stage the planted defect and run `git commit`: the hook must refuse it. Revert.
+4. Pre-commit hook: in a disposable copy set `git config core.hooksPath .githooks`, plant and stage a defect the hook targets, then run `git commit`. The hook must refuse it for the expected reason. Discard the copy.
 5. UI guardrails: `$V shots <feature>` writes `manifest.json` (with served-instance verification) against the running app built at `HEAD`, and each UI guard test must fail red on a planted defect (an overflowing element, a 30px target, a committed change to `approved/`) before you revert it.
 6. Guards: pipe `{"tool_name":"Bash","cwd":"<repo>","tool_input":{"command":"..."}}` into `.kitchen/hooks/kitchen-guard` for `git push origin HEAD:<base>`, `git commit --no-verify -m x`, and `rm -rf /x` and see exit 2 on each.
 
-Keep each command and its last lines of output for the pull request.
+7. Verify method: run the mapped path on the correct revision. In isolation change the result a user receives, keep the expected result fixed and confirm the mapped check rejects that difference. Restore and rerun. Share evidence with step 2 when the same check and fault cover both.
+
+Keep the revision, scope, commands, observed results and remaining gaps together in the pull request.
 
 ## 5. Hand it over
 

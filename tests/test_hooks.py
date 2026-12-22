@@ -287,6 +287,29 @@ class AfterCompactTests(HookFixture):
                 self.assertIn("two rounds", ctx)
                 self.assertIn("confirmed P0/P1", ctx)
 
+    def test_compaction_reminder_names_recovery_steps_without_echoing_session_data(self):
+        transcript = self.home / "session.jsonl"
+        transcript.write_text(json.dumps({"role": "user", "content": "private-sentinel"}), encoding="utf-8")
+        for extra in ({"CLAUDE_PROJECT_DIR": str(self.home)}, {}):
+            env = {k: v for k, v in self.env().items() if k != "CLAUDE_PROJECT_DIR"}
+            env.update(extra)
+            with self.subTest(provider=extra):
+                data = json.dumps({"session_id": "other-session", "prompt": "publish-the-demo",
+                                   "transcript_path": str(transcript)})
+                result = self.run_hook(AFTER_COMPACT, data, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                ctx = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+                recovery = ctx.split("Kitchen group reminders:")[0]
+                self.assertIn("owner's outcome", recovery)
+                self.assertIn("only to its scope", recovery)
+                self.assertIn("separate from approvals", recovery)
+                self.assertIn("revision behind each result", recovery)
+                self.assertIn("Missing approval stays missing", recovery)
+                self.assertNotIn("private-sentinel", result.stdout + result.stderr)
+                self.assertEqual(result.stdout, self.run_hook(AFTER_COMPACT, "{}", env=env).stdout)
+                self.assertNotIn("other-session", ctx)
+                self.assertNotIn("publish-the-demo", ctx)
+
 
 if __name__ == "__main__":
     unittest.main()
