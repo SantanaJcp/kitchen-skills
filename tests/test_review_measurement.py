@@ -22,6 +22,8 @@ def defects(records: list[dict]) -> list[str]:
     if len({r["attempt"] for r in records}) != len(records):
         found.append("attempt reused")
     for r in records:
+        if type(r["round"]) is not int or r["round"] not in (1, 2):
+            found.append("round")
         if set(r) != KEYS:
             found.append("keys")
         elapsed = r["elapsed_s"]
@@ -94,12 +96,23 @@ class ReviewMeasurement(unittest.TestCase):
         self.assertNotEqual(first["scope"]["head"], last["scope"]["head"], "a fix is rechecked on its own revision")
         self.assertRegex(self.section, r"no result is unverified, not fixed")
 
+    def test_retries_keep_reports_and_rechecks_together(self):
+        workflow = SKILL.read_text(encoding="utf-8")
+        self.assertIn("reuse the verified original ledger", workflow)
+        self.assertIn("Keep the path in the handoff", workflow)
+        self.assertIn("including retries and fallback, assign a fresh ID", workflow)
+        cli = next(line for line in workflow.splitlines() if line.startswith("- **CLI**"))
+        for command in ("codex exec", "claude -p"):
+            target = cli.split(command)[1].split("`", 1)[0]
+            self.assertIn('"$DIR/review-$attempt.md"', target)
+
     def test_records_stay_private(self):
         self.assertRegex(self.section, r"never in the owner reply, a repo, a PR or anything published")
 
     def test_misleading_records_are_rejected(self):
         empty = {name: [] for name in LISTS}
         for label, index, change, expected in (
+            ("third round", 3, {"round": 3}, "round"),
             ("unreported buckets", 0, {"candidates": {}}, "lists"),
             ("failure shown as clean", 2, {"candidates": empty}, "candidates unknown only when failed"),
             ("completed with gaps", 0, {"gaps": ["tests not read"]}, "outcome and gaps"),

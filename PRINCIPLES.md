@@ -2,7 +2,7 @@
 
 Chef mode starts when the owner asks for it. Project rules and permissions still apply. Installed project hooks can run independently.
 
-Search for the parenthesized ID including backticks. Only headings use that format. Each of the 37 sections stands alone, in the same 13 groups as the [Chef Mode index](skills/chef-mode/actions.md). A control declares IDs on its `Principles:` line. `rule only` means no control declares that ID directly. A related workflow may help, but the decision still depends on the agent.
+Search for the parenthesized ID including backticks. Only headings use that format. Each of the 37 sections stands alone, in the same 13 groups as the Chef Mode index (`actions.md` next to its `SKILL.md`). A control declares IDs on its `Principles:` line. `rule only` means no control declares that ID directly. A related workflow may help, but the decision still depends on the agent.
 
 Sources include Matt Pocock's conversation with poteto about agent workflows (the video), all 24 Pstack principles under their own names, the Kitchen deck and incidents cited by PR.
 

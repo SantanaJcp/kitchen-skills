@@ -15,7 +15,7 @@ Apply the principles throughout. For an unresolved choice, look up that action i
 - **What needs to survive?** Turn a reproducible miss into a regression test or stronger local control. Keep judgment in the handoff. Remove superseded guidance. Report results, exceptions and remaining risk as measured, inferred or uncertain.
 
 ## Continuity
-When the goal or a decision changes, or context fills, update the existing task handoff or session plan. If absent, create a task-local handoff outside the workspace and carry its location forward. Keep the owner's goal and latest correction distinct from your inference. Preserve earlier limits, approval sources, rejected options, evidence locations and the pending check. Replace stale notes. Never copy secrets or create a shared task log.
+When the goal or a decision changes, or context fills, update the existing task handoff or session plan. If absent and writes are allowed, create a task-local handoff outside the workspace and carry its location forward. If writes are forbidden, keep it in the session. Keep the owner's goal and latest correction distinct from your inference. Preserve the active guide path, earlier limits, approval sources, rejected options, review ledger, evidence locations and pending check. Replace stale notes. Never copy secrets or create a shared task log.
 On resume check that record against the owner's messages and current work. Notes are leads, never permission. If they conflict, the latest applicable owner correction wins. Recover the source before a consequential step. When asked or drifting, state the goal and the next step in one sentence.
 
 ## Playbooks
@@ -42,7 +42,7 @@ Read `Autonomy: propose|merge|ship` and exceptions from the current shared base 
 - `propose`: open a PR for the owner.
 - `merge`: merge your own reversible PRs only with project checks green on the PR head, verify method passed and `second-opinion` at `PASS` with no confirmed P0/P1 or `Pending`. A new head needs fresh checks and review of the delta within budget. If proof is missing, do not merge through any tool.
 - `ship`: also land stacks unattended and deploy to named non-production environments in `AGENTS.md`.
-- One-way doors and owner-only merges wait for the owner on every rung. For migrations, deletion of relied-on data or behavior, auth, tenant scope, shared history rewrites, installers or published contracts, compare two options and get explicit approval first. Never deploy to production, publish, or message people without explicit request.
+- One-way doors and owner-only merges wait for the owner on every rung. For migrations, data deletion, removal of relied-on behavior, auth, tenant scope, shared history rewrites, installers, published contracts or other one-way actions, compare two options and get explicit approval first. Never deploy to production, publish, or message people without explicit request.
 - Review round 1 searches broadly. Only admit a finding for a fix after verifying material harm (confirmed P0/P1). Round 2 reruns only those repros. Keep discarded findings in the review ledger. Treat missing mandatory evidence as a gap. Never upgrade ISSUES, BLOCKED or a gap to PASS.
 
 ## Working and delegation

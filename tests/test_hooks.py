@@ -277,7 +277,7 @@ class AfterCompactTests(HookFixture):
                 out = json.loads(res.stdout)["hookSpecificOutput"]
                 self.assertEqual(out["hookEventName"], "SessionStart")
                 ctx = out["additionalContext"]
-                self.assertIn("If Chef was active", ctx)
+                self.assertIn("If Chef was active, re-read the same guide", ctx)
                 self.assertIn(f"re-read {expected_path} if available", ctx)
                 self.assertIn("confirm project rules and permission", ctx)
                 self.assertIn("approval sources, evidence", ctx)

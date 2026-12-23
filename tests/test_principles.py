@@ -233,6 +233,10 @@ class Principles(unittest.TestCase):
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())
         decisions = chef_mode_section("Decisions")
         self.assertIn("[actions](actions.md)", decisions)
+        catalog_intro = (CHEF_MODE.parent / "PRINCIPLES.md").read_text(encoding="utf-8").split("## 1.", 1)[0]
+        for link in RELATIVE_LINK.findall(catalog_intro):
+            for folder in (CHEF_MODE.parent, REPO):
+                self.assertTrue((folder / link).is_file(), f"broken catalog link from {folder}: {link}")
         self.assertIn("[PRINCIPLES.md](PRINCIPLES.md)", decisions)
         self.assertFalse(INDEX_ENTRY.findall(CHEF_MODE.read_text(encoding="utf-8")))
         section = (CHEF_MODE.parent / "actions.md").read_text(encoding="utf-8")
@@ -270,6 +274,8 @@ class Principles(unittest.TestCase):
         self.assertIn("create a task-local handoff", continuity)
         self.assertIn("approval sources", continuity)
         self.assertIn("outside the workspace", continuity)
+        self.assertIn("If writes are forbidden, keep it in the session", continuity)
+        self.assertIn("active guide path", continuity)
         self.assertIn("goal and the next step", continuity)
         self.assertIn("latest correction", worker_brief())
 
@@ -324,7 +330,7 @@ class Principles(unittest.TestCase):
             ("merge gate", r"`merge`: .*green on the PR head.*verify method passed.*`second-opinion` at `PASS`.*no confirmed P0/P1.*`Pending`"),
             ("changed head", r"new head needs fresh checks"),
             ("one-way doors", r"One-way doors and owner-only merges wait for the owner on every rung"),
-            ("concrete boundaries", r"migrations, deletion.*auth, tenant scope, shared history rewrites, installers or published contracts.*two options.*explicit approval"),
+            ("concrete boundaries", r"migrations, data deletion, removal of relied-on behavior, auth, tenant scope, shared history rewrites, installers, published contracts or other one-way actions.*two options.*explicit approval"),
             ("never unasked", r"Never deploy to production, publish, or message people without explicit request"),
             ("broad search", r"round 1 searches broadly"),
             ("lead admission", r"admit a finding.*material harm.*confirmed P0/P1"),

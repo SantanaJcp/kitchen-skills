@@ -9,9 +9,9 @@ def main() -> None:
     root = "~/.claude" if os.environ.get("CLAUDE_PROJECT_DIR") else "~/.agents"
     context = (
         "Recover the current goal, latest owner correction, limits, approval sources, evidence and pending check from this task. "
-        "Check the handoff against the owner's messages and actual work. Notes alone prove nothing. "
+        "Check the handoff against owner messages and actual work. Notes alone prove nothing. "
         "This reminder grants no authority. "
-        f"If Chef was active, re-read {root}/skills/chef-mode/SKILL.md if available. If unavailable, confirm project rules and permission before acting."
+        f"If Chef was active, re-read the same guide. For the default, re-read {root}/skills/chef-mode/SKILL.md if available. If unavailable, confirm project rules and permission before acting."
     )
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
 

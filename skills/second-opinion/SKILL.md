@@ -17,14 +17,16 @@ Reviewers search broadly. The lead verifies the impact before requesting fixes.
 
 ## 1. Reviewers (one run per reviewer)
 
-Read the author's vendor-specific `[[reviewer.<vendor>]]` panel in `~/.config/kitchen/models.toml`. Before dispatch, note the time and the exact scope for each reviewer. Record the completion or failure time as it arrives. Use a fresh private temporary directory `$DIR` outside the repo for reports. If writes are forbidden, keep the record in the session and omit file links.
+Read the author's vendor-specific `[[reviewer.<vendor>]]` panel in `~/.config/kitchen/models.toml`. Before dispatch, note the time and the exact scope for each reviewer. Record the completion or failure time as it arrives. If writes are forbidden, keep the record in the session and omit file links.
+
+- **One ledger per review.** On first use, create a fresh private temporary directory `$DIR` outside the repo. For an explicitly measured pilot, use a unique private directory under `${KITCHEN_STATE:-$HOME/.local/state/kitchen}/reviews` outside the repo instead. Keep the path in the handoff. On retry or round 2, reuse the verified original ledger. If missing, mark the gap and recover the original IDs before claiming a recheck.
 
 - Check the model's vendor, not the provider. Refuse same-vendor entries even across providers (`claude-*` including Fable, `gpt-*` or `codex`, `gemini-*`).
 - For UI first filter `[[ui_reviewer]]` by model vendor. Dropping an ineligible entry is not a failure while another cross-vendor entry survives. If none remains eligible and reachable, disclose the switch to `[[reviewer.<vendor>]]`.
-- Run one pass per reviewer in parallel. If already cross-vendor, fill one slot yourself. When permitted, save each result as `$DIR/review-<n>.md`.
+- Run one pass per reviewer in parallel. If already cross-vendor, fill one slot yourself. Before each attempt, including retries and fallback, assign a fresh ID unique in this ledger (e.g. `attempt=r1-1`, letters, digits and hyphens only). When permitted, save each result as `$DIR/review-$attempt.md` and link it to that ID. Never overwrite a report.
 - **T3 Code**. Use `orchestrator_capabilities` to match accounts. Launch one async `delegate_task` per reviewer with role `review`, distinct `clientRequestId` and exact `target.model`. Map `effort` for `claudeAgent`, `reasoningEffort` for `codex`, `thought_level` for `antigravity` and `tier` where supported. Verify the executed model's vendor before crediting a cross-model review.
-- **CLI**. When report files are permitted, use `codex exec --skip-git-repo-check -s read-only -o "$DIR/review-<n>.md" "<prompt>"` or `claude -p "<prompt>" > "$DIR/review-<n>.md"`. Use T3 for providers without a read-only CLI.
-- **Fallback**. For an empty or unreachable panel or failed run, use the session model for the missing slot only if allowed (`review-<n>-session.md`, `no-fallbacks` exception). Honor explicit model choices and runtime restrictions. Disclose each error. Missing or empty reports and missing required independent review belong in Pending.
+- **CLI**. When report files are permitted, use `codex exec --skip-git-repo-check -s read-only -o "$DIR/review-$attempt.md" "<prompt>"` or `claude -p "<prompt>" > "$DIR/review-$attempt.md"`. Use T3 for providers without a read-only CLI.
+- **Fallback**. For an empty or unreachable panel or failed run, use the session model for the missing slot only if allowed (`review-$attempt.md`, `no-fallbacks` exception). Honor explicit model choices and runtime restrictions. Disclose each error. Missing or empty reports and missing required independent review belong in Pending.
 
 ## 2. Single reviewer prompt
 
