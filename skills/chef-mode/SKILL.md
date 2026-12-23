@@ -66,7 +66,7 @@ Read `../<skill>/SKILL.md` at the step that needs it. Skills are manual-only.
 ## Doors and autonomy ladder
 Read `Autonomy: propose|merge|ship` and exceptions from the current shared base (`git show origin/<base>:AGENTS.md`), never from the branch under review. Only the owner sets it. Absent = `propose`. Unreadable = unknown, so do not merge. Outside chef mode, leave merges to the owner.
 - `propose`: open a PR for the owner.
-- `merge`: merge your own reversible PRs only with project checks green on the PR head, verify method passed and `second-opinion` at `PASS` with no confirmed P0/P1 or `Pending`. A new head needs fresh checks and review of the delta within budget. If proof is missing, do not merge through any tool.
+- `merge`: merge your own reversible PRs only with project checks green on the PR head, verify method passed and `second-opinion` at `PASS` with no confirmed P0/P1 or `Pending`. A new head needs fresh checks and review of the delta within budget. A commit that only records proof (a control record, captures) needs no new review. If proof is missing, do not merge through any tool.
 - `ship`: also land stacks unattended and deploy to named non-production environments in `AGENTS.md`.
 - One-way doors and owner-only merges wait for the owner on every rung. Never deploy to production, publish, or message people without explicit request.
 - Review round 1 searches broadly. Only admit a finding for a fix after verifying material harm (confirmed P0/P1). Round 2 reruns only those repros. Keep discarded findings in the review ledger. Treat missing mandatory evidence as a gap. Never upgrade ISSUES, BLOCKED or a gap to PASS.

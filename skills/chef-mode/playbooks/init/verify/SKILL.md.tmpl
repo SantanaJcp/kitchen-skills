@@ -1,6 +1,6 @@
 ---
 name: verify-<repo>
-description: "Prove <repo> behavior against a real, disposable instance and capture evidence. Use before and after any change to <surfaces>; when a task says verify, prove it works or no behavior change; and to record golden outputs before a refactor."
+description: "Prove <repo> behavior against a real, disposable instance and capture evidence. Use in the main session, once per pull request, for any change to <surfaces>; when the owner says verify or prove it works; and to write its steps. A delegated agent writes them and does not run them."
 ---
 
 # verify-<repo>
@@ -19,7 +19,7 @@ V=.agents/skills/verify-<repo>/bin/verify
 $V prove     # clean start → every features/*.md drive block in README order → teardown
 ```
 
-Run it before a change for a baseline and after it to prove nothing else moved. It exits 0 only when every step passes.
+Run it once per pull request, in the main session, after the review's fixes, and before a refactor for a baseline. It exits 0 only when every step passes.
 
 ## Launch and check
 
