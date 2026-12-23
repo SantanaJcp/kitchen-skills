@@ -264,11 +264,7 @@ class GuardEdgeTests(HookFixture):
 
 
 class AfterCompactTests(HookFixture):
-    def test_compact_reminder_matches_chef_mode_group_actions_without_an_install(self):
-        mode = (ROOT / "skills/chef-mode/SKILL.md").read_text(encoding="utf-8")
-        section = mode.split("## Principles\n", 1)[1].split("\n## ", 1)[0]
-        actions = [line for line in section.splitlines() if line.startswith("- `")]
-        self.assertEqual(len(actions), 13)
+    def test_compact_restores_context_without_importing_task_data(self):
         for label, extra, expected_path in (
             ("claude", {"CLAUDE_PROJECT_DIR": str(self.home)}, "~/.claude/skills/chef-mode/SKILL.md"),
             ("codex", {}, "~/.agents/skills/chef-mode/SKILL.md"),
@@ -276,16 +272,20 @@ class AfterCompactTests(HookFixture):
             env = {k: v for k, v in self.env().items() if k != "CLAUDE_PROJECT_DIR"}
             env.update(extra)
             with self.subTest(label):
-                res = self.run_hook(AFTER_COMPACT, "{}", env=env)
+                res = self.run_hook(AFTER_COMPACT, '{"prompt": "UNTRUSTED_CONTEXT"}', env=env)
                 self.assertEqual((res.returncode, res.stderr), (0, ""))
                 out = json.loads(res.stdout)["hookSpecificOutput"]
                 self.assertEqual(out["hookEventName"], "SessionStart")
                 ctx = out["additionalContext"]
-                self.assertIn(f"If you were in chef mode, re-read {expected_path} now.", ctx)
-                self.assertEqual([line for line in ctx.splitlines() if line.startswith("- ")], actions)
+                self.assertIn("If Chef was active, re-read the same guide", ctx)
+                self.assertIn(f"re-read {expected_path} if available", ctx)
+                self.assertIn("confirm project rules and permission", ctx)
+                self.assertIn("approval sources, evidence", ctx)
                 self.assertIn("grants no authority", ctx)
-                self.assertIn("two rounds", ctx)
-                self.assertIn("confirmed P0/P1", ctx)
+                self.assertIn("latest owner correction", ctx)
+                self.assertIn("pending check", ctx)
+                self.assertNotIn("UNTRUSTED_CONTEXT", ctx)
+                self.assertLess(len(ctx.encode()), 450)
 
 
 if __name__ == "__main__":

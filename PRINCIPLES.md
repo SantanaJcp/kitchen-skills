@@ -2,7 +2,7 @@
 
 Chef mode starts when the owner asks for it. Project rules and permissions still apply. Installed project hooks can run independently.
 
-Search for the parenthesized ID including backticks. Only headings use that format. Each of the 37 sections stands alone, in the same 13 groups as the Chef Mode index. A control declares IDs on its `Principles:` line. `rule only` means no control declares that ID directly. A related workflow may help, but the decision still depends on the agent.
+Search for the parenthesized ID including backticks. Only headings use that format. Each of the 37 sections stands alone, in the same 13 groups as the Chef Mode index (`actions.md` next to its `SKILL.md`). A control declares IDs on its `Principles:` line. `rule only` means no control declares that ID directly. A related workflow may help, but the decision still depends on the agent.
 
 Sources include Matt Pocock's conversation with poteto about agent workflows (the video), all 24 Pstack principles under their own names, the Kitchen deck and incidents cited by PR.
 
@@ -309,7 +309,7 @@ Give the worker a goal, exclusions, exact SHA, owned files, permissions and lite
 - **When:** delegating, ending a session, taking a decision.
 - **Action:** Search `decisions.md` by topic. Record durable choices there. Leave a self-contained brief.
 - **Why:** the next agent has no memory of this conversation, and asking a decision already made spends the owner's attention twice. Past transcripts are the process materialized (the video); the `retro` skill mines them.
-- **Enforced by:** the init playbook (`decisions.md`, and a `## Verify` section in the project's AGENTS.md); the `handoff` skill; `chef-mode-after-compact`, which `kitchen guards` installs to reprint the 13 group heads and point back to `chef-mode/SKILL.md` after a compaction.
+- **Enforced by:** the init playbook (`decisions.md`, and a `## Verify` section in the project's AGENTS.md); the `handoff` skill; `chef-mode-after-compact`, which `kitchen guards` installs to recover the goal, corrections, limits and pending check after compaction.
 
 ## 31. Make the right thing the easy thing (`design`)
 

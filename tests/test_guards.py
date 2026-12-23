@@ -107,15 +107,16 @@ class GuardsTests(GuardsFixture):
         self.assertEqual(len(self.handlers(self.claude)), 2)  # theirs + kitchen-guard
         self.assertEqual(json.loads(self.claude.read_text())["permissions"], {"allow": ["Bash(ls)"]})
 
-    def test_after_compact_handler_outputs_principles(self):
+    def test_after_compact_handler_restores_context(self):
         self.kitchen("guards", str(self.project))
         for path, extra in ((self.claude, {"CLAUDE_PROJECT_DIR": str(self.project)}), (self.codex, {})):
             handler, = self.handlers(path, "SessionStart")
             res = self.run_handler(handler, self.project, extra, raw_payload="{}")
             self.assertEqual(res.returncode, 0, res.stderr)
             ctx = json.loads(res.stdout)["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("If you were in chef mode, re-read", ctx)
-            self.assertIn("`prove`", ctx)
+            self.assertIn("current goal", ctx)
+            self.assertIn("grants no authority", ctx)
+            self.assertNotIn("Kitchen group reminders:", ctx)
 
     def test_missing_or_broken_copy_fails_closed_and_branch_without_settings_allows(self):
         self.kitchen("guards", str(self.project))

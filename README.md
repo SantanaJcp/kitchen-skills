@@ -10,7 +10,7 @@ My personal agent kitchen: small, owned skills plus the minimal tooling that kee
 |---|---|
 | [`PRINCIPLES.md`](PRINCIPLES.md) | 37 independent principles with IDs, conditions, actions and rationale |
 | `decisions.md` | Decisions about the kitchen that outlive a session |
-| [`skills/chef-mode/`](skills/chef-mode/SKILL.md) | All 37 actions in 13 groups, project authority, delegation and playbooks |
+| [`skills/chef-mode/`](skills/chef-mode/SKILL.md) | Decisions, continuity, authority, delegation and playbooks. [37 actions in 13 groups](skills/chef-mode/actions.md) |
 | `skills/<name>/` | Fifteen manual-only skills, reached through `chef-mode` or by name |
 | `bin/kitchen` | The CLI: `install`, `doctor`, `check`, `guards`, `init`, `retro` |
 | `hooks/` | `kitchen-guard` (PreToolUse Bash guard) and `chef-mode-after-compact` (SessionStart compact reminder) |
@@ -22,10 +22,12 @@ Project-specific skills (deploy, verification for one app) stay in that project'
 
 ## Working in chef mode
 
-For a retry, `make-operations-idempotent` says to reconcile the actual state and preserve the next distinct operation. The agent sees that action in the index and can look up its ID directly in `PRINCIPLES.md`. The 24 former detail files now have their own sections there.
+Start with the outcome, locate the rule that controls it, try to disprove the change and decide what must survive a handoff. If a menu and an editor show the same option, change the policy once and check both for the same user. The server still enforces access independently. Use the action index to resolve a specific question.
+
+When a correction changes the goal, keep it separate from the agent's inference in the task handoff. After a compaction, check that note against the owner's messages, approval sources and actual work. Only durable team choices belong in `decisions.md`.
 
 - **Delegation.** Give the worker the goal, limits, revision, local rule and verification. Include a specific risk when known. For example, replay the previous request while a new one is open and check that the new one survives.
-- **Review.** Reviewers look beyond the diff and check whether tests could pass with broken behavior. The lead checks the real failure path and impact before requesting a fix. Missing required evidence stays visible even in a review with no findings.
+- **Review.** Reviewers look beyond the diff and check whether tests could pass with broken behavior. The lead checks the real failure path and impact before requesting a fix. Missing required evidence stays visible even in a review with no findings. The private [audit ledger](skills/second-opinion/attempts.md) distinguishes elapsed time, coverage and confirmed issues for each reviewer. Counts alone cannot show how many defects were missed.
 
 ## Install
 
@@ -54,7 +56,7 @@ Per-project hooks installed with `kitchen guards <repo>` (into `.kitchen/hooks/`
   5. git commands that discard uncommitted work: `reset --hard`, `clean -f`, `checkout` of paths or `-f`, `switch --discard-changes`, `restore` of the worktree, `stash drop`/`clear`;
   6. AI attribution (`Co-Authored-By:` naming an AI, "Generated with [Claude Code]") in `git commit` and `gh pr/issue` text, in a project that commits `.kitchen/no-ai-attribution`.
   Fails closed (exit 2) on unreadable input or an unparseable command touching `git`, `rm`, or `gh`. See `hooks/README.md` and `tests/corpus/hooks/cases.json` for known limits.
-- `chef-mode-after-compact`: on `SessionStart` (`compact`), prints the 13 group actions and asks agents already in chef mode to re-read the full index. It grants no authority.
+- `chef-mode-after-compact`: on `SessionStart` (`compact`), prompts the agent to recover the goal, current limits and pending proof from this task. It grants no authority.
 
 These hooks run in Claude Code and Codex. Antigravity gets the skills only. Projects keep copies of the hooks. Use `kitchen guards <repo> --check` to detect stale copies, then `kitchen guards <repo>` to refresh them.
 

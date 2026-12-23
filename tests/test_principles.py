@@ -52,7 +52,7 @@ GROUP_OF = {pid: head for head, members in CATALOG.items() for pid in (head, *me
 FIELDS = ("When", "Action", "Why", "Enforced by")
 INDEX_ENTRY = re.compile(r"^( *)- `([a-z-]+)` (.+)$", re.MULTILINE)
 RELATIVE_LINK = re.compile(r"\]\((?!https?:)([^)#\s]+)")
-CHEF_MODE_MAX_LINES, CHEF_MODE_MAX_BYTES = 90, 12_000
+CHEF_MODE_MAX_LINES, CHEF_MODE_MAX_BYTES = 75, 7_000
 SECTION_MAX_LINES = 25
 BRIEF_MAX_LINES = 8
 
@@ -231,8 +231,15 @@ class Principles(unittest.TestCase):
     def test_chef_mode_index_shows_every_id_and_action_in_13_groups(self):
         self.assertEqual(sorted(declared(CHEF_MODE)), sorted(CATALOG), "chef-mode switches on the 13 group heads")
         self.assertEqual(enforced_by_a_control([CHEF_MODE]), set())
-        section = chef_mode_section("Principles")
-        self.assertTrue(section, "chef-mode has no `## Principles` section")
+        decisions = chef_mode_section("Decisions")
+        self.assertIn("[actions](actions.md)", decisions)
+        catalog_intro = (CHEF_MODE.parent / "PRINCIPLES.md").read_text(encoding="utf-8").split("## 1.", 1)[0]
+        for link in RELATIVE_LINK.findall(catalog_intro):
+            for folder in (CHEF_MODE.parent, REPO):
+                self.assertTrue((folder / link).is_file(), f"broken catalog link from {folder}: {link}")
+        self.assertIn("[PRINCIPLES.md](PRINCIPLES.md)", decisions)
+        self.assertFalse(INDEX_ENTRY.findall(CHEF_MODE.read_text(encoding="utf-8")))
+        section = (CHEF_MODE.parent / "actions.md").read_text(encoding="utf-8")
         self.assertIn("[PRINCIPLES.md](PRINCIPLES.md)", section, "the index points at the one reference")
         self.assertNotIn("](principles/", section, "no per-principle leaf files")
         entries = INDEX_ENTRY.findall(section)
@@ -246,6 +253,31 @@ class Principles(unittest.TestCase):
                 self.assertEqual(GROUP_OF[pid], head, "a nested entry sits under its own group head")
                 self.assertIn(pid, sections, "the index must resolve to a standalone principle")
                 self.assertEqual(field(sections[pid], "Action"), [action], "the visible action is the section's Action")
+
+    def test_chef_mode_uses_the_decision_at_the_point_of_change(self):
+        choices = chef_mode_section("Decisions")
+        for question in ("What changes for the user?", "Who owns the decision?",
+                         "What would disprove the fix?", "What needs to survive?"):
+            with self.subTest(question):
+                self.assertIn(question, choices)
+        self.assertIn("one owner", choices)
+        self.assertIn("same example through each consumer", choices)
+        self.assertIn("independent enforcement at trust boundaries", choices)
+        self.assertIn("Show the test failing without the fix", choices)
+
+    def test_resume_separates_owner_corrections_from_inference(self):
+        continuity = chef_mode_section("Continuity")
+        self.assertIn("existing task handoff", continuity)
+        self.assertIn("latest correction distinct from your inference", continuity)
+        self.assertIn("latest applicable owner correction wins", continuity)
+        self.assertIn("never permission", continuity)
+        self.assertIn("create a task-local handoff", continuity)
+        self.assertIn("approval sources", continuity)
+        self.assertIn("outside the workspace", continuity)
+        self.assertIn("If writes are forbidden, keep it in the session", continuity)
+        self.assertIn("active guide path", continuity)
+        self.assertIn("goal and the next step", continuity)
+        self.assertIn("latest correction", worker_brief())
 
     def test_chef_mode_routes_every_skill_and_stays_short(self):
         text = CHEF_MODE.read_text(encoding="utf-8")
@@ -298,6 +330,7 @@ class Principles(unittest.TestCase):
             ("merge gate", r"`merge`: .*green on the PR head.*verify method passed.*`second-opinion` at `PASS`.*no confirmed P0/P1.*`Pending`"),
             ("changed head", r"new head needs fresh checks"),
             ("one-way doors", r"One-way doors and owner-only merges wait for the owner on every rung"),
+            ("concrete boundaries", r"migrations, data deletion, removal of relied-on behavior, auth, tenant scope, shared history rewrites, installers, published contracts or other one-way actions.*two options.*explicit approval"),
             ("never unasked", r"Never deploy to production, publish, or message people without explicit request"),
             ("broad search", r"round 1 searches broadly"),
             ("lead admission", r"admit a finding.*material harm.*confirmed P0/P1"),
