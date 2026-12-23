@@ -51,7 +51,7 @@ Read and cite the most specific principle id that fits. The catalog has 37 ids u
 
 Report separate sections:
 ## Standards (rule violations; cite the rule)
-## Request (wrong or unrequested behavior, unmet requirements, missing mandatory evidence including live drive and assertion for changed behavior in a verify feature map)
+## Request (wrong or unrequested behavior, unmet requirements, missing mandatory evidence, including a step in the verify feature map that asserts the changed behavior; the lead runs it after this review)
 ## Design (design and design+diff only)
 ## UI (UI mode only)
 

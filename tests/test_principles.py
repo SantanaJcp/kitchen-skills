@@ -277,13 +277,14 @@ class Principles(unittest.TestCase):
             ("literal project rule and its source", r"(?m)^ *Project rule: .*literal.*source"),
             ("authority, stopping BLOCKED", r"(?m)^ *Authority: .*BLOCKED on one-way doors, missing approval or missing access"),
             ("optional risk", r"(?m)^ *Risk: .*only when known"),
-            ("verify is the whole bar", r"(?m)^ *Verify: .*expected outcome.*add no extra gates"),
+            ("verify is the whole bar, and a worker writes its steps without running them", r"(?m)^ *Verify: .*expected outcome.*add no extra gates.*Write, do not run: "),
             ("report with evidence and gaps", r"(?m)^ *Report: PASS / ISSUES / BLOCKED.*SHA.*measured or inferred evidence.*gaps"),
         ):
             with self.subTest(line=label):
                 self.assertRegex(brief, pattern)
         working = chef_mode_section("Working and delegation")
         self.assertRegex(working, r"(?i)omit an empty `Risk`", "the risk line is optional")
+        self.assertRegex(working, r"Verify once per pull request, in the main session.*Subagents and reviewers .*never run them", "one verify per pull request")
         self.assertRegex(working, r"(?i)write the action that applies", "the brief builds the relevant action into its lines")
 
     def test_chef_mode_keeps_authority_review_budget_and_caps(self):

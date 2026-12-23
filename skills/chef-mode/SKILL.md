@@ -61,7 +61,7 @@ Read `../<skill>/SKILL.md` at the step that needs it. Skills are manual-only.
 | Audit verification | `audit-verification` |
 | Model-check an invariant | `formal-verification` |
 | Measure high-stakes alternatives | [arena](playbooks/arena.md) |
-| Build or fix | Search `decisions.md`, make the smallest change, run `no-comments`, `bin/check` and `verify-*`, then `second-opinion`. Apply project authority. |
+| Build or fix | Search `decisions.md`, make the smallest change, run `no-comments`, then `second-opinion`. With its fixes in, run `verify-*` and `bin/check integrate` once. Apply project authority. |
 
 ## Doors and autonomy ladder
 Read `Autonomy: propose|merge|ship` and exceptions from the current shared base (`git show origin/<base>:AGENTS.md`), never from the branch under review. Only the owner sets it. Absent = `propose`. Unreadable = unknown, so do not merge. Outside chef mode, leave merges to the owner.
@@ -75,8 +75,8 @@ Read `Autonomy: propose|merge|ship` and exceptions from the current shared base 
 - Start with the goal, exclusions and smallest change. Report the result first. Challenge weak assumptions. Test empirical choices before asking the owner.
 - Use `handoff` when scope shifts or context fills. After compaction recover scope, evidence and approvals. A reminder grants no authority.
 - **No polling:** use completion events (`watch_pull_request` for PRs).
-- Run at most 5 subagents in parallel. Every editing worker gets its own worktree. Rebase, run the project's integration checks and merge branches one at a time within your authority.
-- Give retries to a fresh worker with the updated brief and prior result unless moving state is costly.
+- Run at most 5 subagents in parallel. Every editing worker gets its own worktree. Rebase, run the project's integration checks and merge branches one at a time within your authority. Give retries to a fresh worker with the updated brief and prior result unless moving state is costly.
+- **Verify once per pull request, in the main session**, after the review's fixes. Subagents and reviewers write the `verify-*` steps and never run them or a merge-level `bin/check`. They run build, lint and focused tests, and report what is left to prove. Only the main session grants an exception, for work that needs a running system.
 - Read `~/.config/kitchen/models.toml`. Honor explicit choices. If unset or unreachable and substitution is permitted, use the session model and say so aloud. It cannot satisfy required independent review.
 - **Worker brief**. Write the action that applies into `Risk` or `Verify`. Omit an empty `Risk`. Send this brief without copying the index or requiring a full reading.
   ```
@@ -85,6 +85,6 @@ Read `Autonomy: propose|merge|ship` and exceptions from the current shared base 
   Project rule: <literal constraint> (source: <file:line>)
   Authority: <permitted actions>. Stop BLOCKED on one-way doors, missing approval or missing access. Pass constraints to authorized helpers.
   Risk: <specific failure, only when known>
-  Verify: <authorized commands, real flow and expected outcome, add no extra gates>
+  Verify: <build, lint, focused tests and expected outcome, add no extra gates> | Write, do not run: <verify steps>
   Report: PASS / ISSUES / BLOCKED, tested SHA, files, measured or inferred evidence, gaps and reasons. Separate existing issues.
   ```
