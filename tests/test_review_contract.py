@@ -36,8 +36,8 @@ class ReviewContract(unittest.TestCase):
 
     def test_reviewer_prompt_points_at_catalog_without_copying_it(self):
         ids = set(HEADING.findall((CHEF / "PRINCIPLES.md").read_text(encoding="utf-8")))
-        mode = (CHEF / "SKILL.md").read_text(encoding="utf-8").split("## Principles\n", 1)[1].split("\n## ", 1)[0]
-        themes = set(re.findall(r"^- `([a-z-]+)` ", mode, re.MULTILINE))
+        actions = (CHEF / "actions.md").read_text(encoding="utf-8")
+        themes = set(re.findall(r"^- `([a-z-]+)` ", actions, re.MULTILINE))
         self.assertEqual((len(ids), len(themes)), (37, 13))
         self.assertIn("37 ids under 13 themes", self.prompt)
         self.assertIn("../chef-mode/PRINCIPLES.md", self.prompt)

@@ -1,0 +1,40 @@
+# Kitchen actions
+
+Use the relevant actions. For detail or citation, search [PRINCIPLES.md](PRINCIPLES.md) for the exact heading suffix (`id`), including parentheses and backticks.
+- `prove` Verify the requested outcome through the real interface before claiming success.
+  - `prove-it-works` Tie evidence to the real running target and the revision being judged.
+  - `test-behavior-not-implementation` Derive expectations independently. Break the behavior and prove the test catches it.
+  - `sequence-verifiable-units` Verify each small unit before building on it.
+- `truthful-state` Keep unknown, skipped, incomplete and failed results distinct from success.
+  - `explain-the-number` Set the decision threshold before measuring. Check variation and the limiter.
+- `no-fallbacks` Surface failures and reject degraded paths. Disclose permitted model substitutions.
+  - `outcome-oriented-execution` Plan migrations around a verified end state and safe rollout boundaries.
+  - `migrate-callers-then-delete-legacy-apis` Move internal callers together. Confirm external and offline consumers migrated or retired before removal.
+- `root-cause` Reproduce failures and slowdowns first, then test a falsifiable explanation.
+  - `fix-root-causes` Trace the first wrong decision and check other paths sharing it.
+  - `attack-the-premise` After two failed fixes, test their common assumption before a third.
+- `encode-lessons` Prevent repeats at the strongest layer available, from code to tests, lint, hooks, AGENTS.md, skills or memory.
+  - `encode-lessons-in-structure` Prove the prevention fails on the original mistake and passes on the fix. Retire the reminder.
+  - `build-the-lever` Prove a repeatable recipe on one item before automating the rest.
+- `owner-attention` Act on reversible choices within scope. Number owner decisions and recommend an option.
+  - `never-block-on-the-human` Continue authorized reversible work while a separate decision waits.
+- `doors` Compare two options and get approval before migrations, deletion, auth, tenancy, published contracts or other one-way actions.
+  - `exhaust-the-design-space` For an unfamiliar design, compare structurally different options on the same cases.
+- `evidence` Label claims measured (command and result), inferred (source location) or guess. Run available checks yourself.
+- `small-owned` Choose the smallest owned change. Put mechanical repetition in scripts.
+  - `laziness-protocol` Before adding a layer, try removing the need for it.
+  - `subtract-before-you-add` Remove superseded work before adding its replacement.
+  - `minimize-reader-load` Keep a decision and the state that changes it easy to trace.
+  - `guard-the-context-window` Read the smallest useful slice. Preserve active constraints before context fills.
+- `isolate` Give parallel writers separate worktrees and integrate pinned revisions serially.
+  - `separate-before-serializing-shared-state` Give each writer its own state before considering a lock.
+  - `make-operations-idempotent` On retry, reconcile actual state and preserve the next distinct operation.
+- `cross-review` Before merge or on risky changes, get another vendor's review. Allow two rounds at most. Recheck only confirmed P0/P1 fixes.
+- `handoff` Search `decisions.md` by topic. Record durable choices there. Leave a self-contained brief.
+- `design` Shape the data so invalid choices are difficult to express.
+  - `foundational-thinking` Settle costly ownership and data choices before reversible details.
+  - `redesign-from-first-principles` With a new requirement, reconsider the whole contract before patching it.
+  - `model-the-domain` Replace coupled flags with valid states and explicit transitions.
+  - `boundary-discipline` Parse and validate external inputs once, at entry.
+  - `type-system-discipline` Use distinct types and exhaustive cases for distinct domain values.
+  - `experience-first` Resolve scope tradeoffs around the outcome the user can complete.

@@ -17,7 +17,7 @@ Reviewers search broadly. The lead verifies the impact before requesting fixes.
 
 ## 1. Reviewers (one run per reviewer)
 
-Read the author's vendor-specific `[[reviewer.<vendor>]]` panel in `~/.config/kitchen/models.toml`. Use a fresh private temporary directory `$DIR` outside the repo for reports. If writes are forbidden, keep the record in the session and omit file links.
+Read the author's vendor-specific `[[reviewer.<vendor>]]` panel in `~/.config/kitchen/models.toml`. Before dispatch, note the time and the exact scope for each reviewer. Record the completion or failure time as it arrives. Use a fresh private temporary directory `$DIR` outside the repo for reports. If writes are forbidden, keep the record in the session and omit file links.
 
 - Check the model's vendor, not the provider. Refuse same-vendor entries even across providers (`claude-*` including Fable, `gpt-*` or `codex`, `gemini-*`).
 - For UI first filter `[[ui_reviewer]]` by model vendor. Dropping an ineligible entry is not a failure while another cross-vendor entry survives. If none remains eligible and reachable, disclose the switch to `[[reviewer.<vendor>]]`.
@@ -97,7 +97,7 @@ Every UI finding cites the PNG path, viewport, state, element or bbox, a concret
 
 - **Owner reply**. Send only material issues, pending requirements and decisions. Use this order: Verdict; Act on; Pending; Decide; Limits (reversibility, blast radius, open risks, evidence limits, missing reviewers). Omit empty sections.
 - **Verdict** includes mode, SHAs and scope examined. Start with `not a cross-model review` and the errors on fallback. Use `ISSUES` for required changes, `BLOCKED` for unresolved serious risks or unavailable required proof. `PASS` with no findings is a valid close once required checks are green and no blockers remain.
-- **Audit ledger**. When writes are allowed, link `$DIR/ledger.md` with each candidate's axis, source, original severity, final severity, disposition and reason, evidence and principle ID (including Noted and Dismissed). Record author, vendor and reviewers run with route, model, effort, tier and reports.
+- **Audit ledger**. When writes are allowed, link `$DIR/ledger.md` with each candidate's ID, axis, source, original severity, final severity, disposition and reason, evidence and principle ID (including Noted and Dismissed). Record author, vendor and reviewers run with route, model, effort, tier and reports. Append [one private record per review attempt](attempts.md), including failed runs. Deduplicate by cause across reviewers. Rechecks update outcomes without counting the original again.
 
 Never upgrade `ISSUES`, `BLOCKED`, `Pending`, or missing evidence to `PASS`: a `BLOCKED` UI parity gate keeps the Verdict `BLOCKED` and blocks merge even when `Act on` is empty. Change no code during the review unless asked.
 
